@@ -1,0 +1,11 @@
+# Web 服务
+fastapi>=0.100.0
+uvicorn[standard]>=0.23.0
+python-multipart>=0.0.6
+
+# 注意：以下 ML 依赖已在 conda 环境 pytorch 中安装，无需重复安装
+# torch>=2.0.0
+# torchvision>=0.15.0
+# pillow
+# numpy
+# scikit-learn

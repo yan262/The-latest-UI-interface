@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>宫颈癌阴道镜AI筛查系统 | Swin-Transformer 多图融合</title>
+
+  <!-- ========== Tailwind CSS v3 (CDN) ========== -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            primary:    { 50:'#eff6ff', 100:'#dbeafe', 200:'#bfdbfe', 300:'#93c5fd', 400:'#60a5fa', 500:'#3b82f6', 600:'#2563eb', 700:'#1d4ed8' },
+            accent:     { 50:'#fdf2f8', 100:'#fce7f3', 200:'#fbcfe8', 300:'#f9a8d4', 400:'#f472b6', 500:'#ec4899', 600:'#db2777' },
+            medical:    { blue:'#e8f4fd', pink:'#fef0f5', green:'#ecfdf5', red:'#fef2f2', orange:'#fff7ed' },
+          },
+        },
+      },
+    }
+  </script>
+
+  <!-- ========== Element Plus CSS + JS (CDN, Vue3 驱动) ========== -->
+  <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css" />
+  <link rel="stylesheet" href="https://unpkg.com/@element-plus/icons-vue" />
+
+  <!-- ========== 自定义全局样式 ========== -->
+  <style>
+    /* ---- CSS 变量：浅色 / 深色主题 ---- */
+    :root {
+      --bg-primary:      #ffffff;
+      --bg-secondary:    #f8fafc;
+      --bg-card:         #ffffff;
+      --text-primary:    #1e293b;
+      --text-secondary:  #64748b;
+      --border-color:    #e2e8f0;
+      --shadow-sm:       0 1px 3px rgba(0,0,0,.06);
+      --shadow-md:       0 4px 12px rgba(0,0,0,.08);
+      --upload-bg:       #f0f7ff;
+      --upload-border:   #bfdbfe;
+      --result-normal:   #e8f4fd;
+      --result-abnormal: #fef2f2;
+    }
+    .dark {
+      --bg-primary:      #0f172a;
+      --bg-secondary:    #1e293b;
+      --bg-card:         #1e293b;
+      --text-primary:    #e2e8f0;
+      --text-secondary:  #94a3b8;
+      --border-color:    #334155;
+      --shadow-sm:       0 1px 3px rgba(0,0,0,.3);
+      --shadow-md:       0 4px 12px rgba(0,0,0,.4);
+      --upload-bg:       #1a2a3a;
+      --upload-border:   #334155;
+      --result-normal:   #1a2a3a;
+      --result-abnormal: #2a1a1a;
+    }
+
+    /* ---- 全局过渡 ---- */
+    * { transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease; }
+
+    body {
+      background-color: var(--bg-secondary);
+      color: var(--text-primary);
+      font-family: 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      margin: 0;
+      min-height: 100vh;
+    }
+
+    /* ---- 上传区域拖拽态 ---- */
+    .upload-zone {
+      border: 2px dashed var(--upload-border);
+      background: var(--upload-bg);
+      border-radius: 16px;
+      transition: all 0.25s ease;
+      cursor: pointer;
+    }
+    .upload-zone:hover,
+    .upload-zone.drag-over {
+      border-color: #3b82f6;
+      background: #eff6ff;
+      box-shadow: 0 0 0 4px rgba(59,130,246,.12);
+    }
+    .dark .upload-zone:hover,
+    .dark .upload-zone.drag-over {
+      background: #1e3a5f;
+    }
+
+    /* ---- 缩略图卡片 ---- */
+    .thumb-card {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 2px solid transparent;
+      transition: all 0.2s ease;
+      cursor: pointer;
+    }
+    .thumb-card:hover {
+      border-color: #3b82f6;
+      box-shadow: 0 4px 16px rgba(59,130,246,.2);
+      transform: translateY(-2px);
+    }
+    .thumb-card img {
+      width: 100%;
+      height: 120px;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* ---- 结果卡片 ---- */
+    .result-card {
+      border-radius: 20px;
+      padding: 28px 32px;
+      box-shadow: var(--shadow-md);
+      background: var(--bg-card);
+      border: 2px solid var(--border-color);
+    }
+    .result-card.normal {
+      border-color: #3b82f6;
+      background: linear-gradient(135deg, #eff6ff 0%, var(--bg-card) 100%);
+    }
+    .dark .result-card.normal {
+      background: linear-gradient(135deg, #1a2a4a 0%, var(--bg-card) 100%);
+    }
+    .result-card.abnormal {
+      border-color: #ef4444;
+      background: linear-gradient(135deg, #fef2f2 0%, var(--bg-card) 100%);
+    }
+    .dark .result-card.abnormal {
+      background: linear-gradient(135deg, #2a1a1a 0%, var(--bg-card) 100%);
+    }
+
+    /* ---- 诊断结论大字 ---- */
+    .diagnosis-text {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    @media (max-width: 768px) {
+      .diagnosis-text { font-size: 1.5rem; }
+    }
+
+    /* ---- 脉冲加载动画 ---- */
+    @keyframes pulse-glow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(59,130,246,.4); }
+      50%      { box-shadow: 0 0 20px 8px rgba(59,130,246,.12); }
+    }
+    .loading-card {
+      animation: pulse-glow 1.8s ease-in-out infinite;
+    }
+
+    /* ---- 图片预览遮罩 ---- */
+    .preview-overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.85);
+      z-index: 9999;
+      display: flex; align-items: center; justify-content: center;
+      cursor: zoom-out;
+    }
+    .preview-overlay img {
+      max-width: 90vw; max-height: 90vh;
+      border-radius: 8px;
+      box-shadow: 0 8px 40px rgba(0,0,0,.5);
+    }
+
+    /* ---- 滚动条美化 ---- */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    .dark ::-webkit-scrollbar-thumb { background: #475569; }
+
+    /* ---- 历史记录列表 ---- */
+    .history-item {
+      border-left: 3px solid transparent;
+      transition: all 0.2s ease;
+    }
+    .history-item:hover { background: var(--bg-secondary); }
+    .history-item.normal  { border-left-color: #3b82f6; }
+    .history-item.abnormal { border-left-color: #ef4444; }
+
+    /* ---- 帮助弹窗内容 ---- */
+    .help-section h3 {
+      color: #3b82f6;
+      font-size: 1.1rem;
+      margin: 16px 0 6px;
+    }
+    .help-section p {
+      color: var(--text-secondary);
+      line-height: 1.7;
+      margin: 4px 0;
+    }
+  </style>
+</head>
+<body class="min-h-screen" :class="{ dark: isDarkMode }">
+
+<div id="app" class="min-h-screen flex flex-col">
+  <!-- ========================================================================
+       1. 顶部导航栏
+       ======================================================================== -->
+  <header class="sticky top-0 z-50 border-b shadow-sm"
+          style="background: var(--bg-card); border-color: var(--border-color);">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <!-- 左侧 Logo -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl flex items-center justify-center text-white font-bold text-lg"
+             style="background: linear-gradient(135deg, #3b82f6, #ec4899);">
+          AI
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight" style="color: var(--text-primary);">
+            宫颈癌阴道镜AI筛查系统
+          </h1>
+          <p class="text-xs" style="color: var(--text-secondary);">
+            Swin-Transformer · 多图融合 · 二分类
+          </p>
+        </div>
+      </div>
+
+      <!-- 右侧操作按钮 -->
+      <div class="flex items-center gap-3">
+        <!-- 深色/浅色切换 -->
+        <button @click="toggleDark"
+                class="w-9 h-9 rounded-lg flex items-center justify-center transition"
+                style="background: var(--bg-secondary); color: var(--text-secondary);"
+                title="切换深色/浅色模式">
+          <span v-html="isDarkMode ? '☀️' : '🌙'" style="font-size:1.1rem;"></span>
+        </button>
+        <!-- 帮助按钮 -->
+        <button @click="showHelp = true"
+                class="w-9 h-9 rounded-lg flex items-center justify-center transition"
+                style="background: var(--bg-secondary); color: var(--text-secondary);"
+                title="项目说明">
+          <span style="font-size:1.2rem;">❓</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       2. 主体内容区（左：上传 → 右：结果）
+       ======================================================================== -->
+  <main class="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 py-6">
+    <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+
+      <!-- ===== 左侧面板：图片上传 + 推理控制（占 2 列） ===== -->
+      <section class="lg:col-span-2 space-y-5">
+        <!-- ---------- 2.1 上传区域 ---------- -->
+        <div class="rounded-2xl p-6 shadow-sm" style="background: var(--bg-card);">
+          <h2 class="text-base font-semibold mb-4 flex items-center gap-2" style="color: var(--text-primary);">
+            <span style="font-size:1.2rem;">📤</span> 上传阴道镜影像
+          </h2>
+
+          <!-- 拖拽/点击上传区 -->
+          <div class="upload-zone p-8 text-center"
+               @click="$refs.fileInput.click()"
+               @dragover.prevent="dragOver = true"
+               @dragleave.prevent="dragOver = false"
+               @drop.prevent="handleDrop"
+               :class="{ 'drag-over': dragOver }">
+            <div class="text-4xl mb-3">🖼️</div>
+            <p class="text-sm font-medium" style="color: var(--text-primary);">
+              点击选择文件 或 拖拽图片到此处
+            </p>
+            <p class="text-xs mt-2" style="color: var(--text-secondary);">
+              支持 JPG / JPEG / PNG 格式，单张 ≤ 10MB
+            </p>
+            <p class="text-xs mt-1 font-medium" style="color: #3b82f6;">
+              单次上传同一患者全部阴道镜图像（3–4 张）
+            </p>
+            <input ref="fileInput" type="file" accept="image/jpeg,image/png"
+                   multiple hidden @change="handleFileSelect" />
+          </div>
+
+          <!-- ---------- 2.2 缩略图预览 ---------- -->
+          <div v-if="uploadedFiles.length > 0" class="mt-5">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-sm font-medium" style="color: var(--text-primary);">
+                已选图像（{{ uploadedFiles.length }} 张）
+              </span>
+              <button @click="clearAll"
+                      class="text-xs px-3 py-1 rounded-lg transition"
+                      style="color: #ef4444; background: #fef2f2; border: 1px solid #fecaca;">
+                一键清空
+              </button>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div v-for="(file, idx) in uploadedFiles" :key="idx"
+                   class="thumb-card" @click="previewImage(idx)">
+                <img :src="file.previewUrl" :alt="'图像'+(idx+1)" />
+                <!-- 删除按钮 -->
+                <button @click.stop="removeFile(idx)"
+                        class="absolute top-1 right-1 w-6 h-6 rounded-full flex items-center justify-center text-white text-xs"
+                        style="background: rgba(0,0,0,.55);"
+                        title="移除此图">✕</button>
+                <!-- 序号角标 -->
+                <span class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded text-xs text-white"
+                      style="background: rgba(0,0,0,.5);">{{ idx + 1 }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ---------- 2.3 推理控制按钮 ---------- -->
+        <div class="rounded-2xl p-6 shadow-sm" style="background: var(--bg-card);">
+          <button @click="startInference"
+                  :disabled="uploadedFiles.length === 0 || isInferring"
+                  class="w-full py-3.5 rounded-xl text-white font-semibold text-base transition-all duration-300 flex items-center justify-center gap-2"
+                  :style="uploadedFiles.length === 0 || isInferring
+                    ? 'background:#cbd5e1;cursor:not-allowed;'
+                    : 'background:linear-gradient(135deg,#3b82f6,#2563eb);box-shadow:0 4px 14px rgba(37,99,235,.35);cursor:pointer;'">
+            <span v-if="isInferring" class="inline-block w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+            <span v-if="isInferring">AI 模型推理中…</span>
+            <span v-else>🔬 开始 AI 诊断</span>
+          </button>
+          <p class="text-xs text-center mt-3" style="color: var(--text-secondary);">
+            {{ uploadedFiles.length === 0 ? '请先上传患者阴道镜图像' : '点击按钮使用 Swin-Transformer 模型进行智能诊断' }}
+          </p>
+        </div>
+
+        <!-- ---------- 2.4 模型参数信息卡 ---------- -->
+        <div class="rounded-2xl p-6 shadow-sm" style="background: var(--bg-card);">
+          <div class="flex items-center justify-between cursor-pointer"
+               @click="showModelDetail = !showModelDetail">
+            <h2 class="text-base font-semibold flex items-center gap-2" style="color: var(--text-primary);">
+              <span>🧠</span> 当前模型参数
+            </h2>
+            <span class="text-xs px-2 py-1 rounded-full transition"
+                  style="background: var(--bg-secondary); color: var(--text-secondary);">
+              {{ showModelDetail ? '收起 ▲' : '展开 ▼' }}
+            </span>
+          </div>
+
+          <!-- 加载中 -->
+          <div v-if="!modelInfo" class="text-center py-4">
+            <span class="text-xs" style="color: var(--text-secondary);">
+              {{ modelInfo === null ? '正在获取模型信息…' : '无法获取模型信息' }}
+            </span>
+          </div>
+
+          <!-- 模型摘要（始终可见） -->
+          <div v-if="modelInfo" class="mt-3 space-y-2">
+            <div class="flex items-center justify-between text-sm">
+              <span style="color: var(--text-secondary);">Checkpoint</span>
+              <span class="font-mono text-xs font-medium truncate ml-2 max-w-[140px]"
+                    :title="modelInfo.checkpoint_name"
+                    style="color: var(--text-primary);">
+                {{ modelInfo.checkpoint_name }}
+              </span>
+            </div>
+            <div class="flex items-center justify-between text-sm">
+              <span style="color: var(--text-secondary);">Val AUC</span>
+              <span class="font-bold" style="color: #3b82f6;">
+                {{ modelInfo.val_metrics?.auc?.toFixed(4) || '—' }}
+              </span>
+            </div>
+            <div class="flex items-center justify-between text-sm">
+              <span style="color: var(--text-secondary);">推理设备</span>
+              <span class="text-xs font-medium" style="color: var(--text-primary);">
+                {{ modelInfo.inference_device }}
+              </span>
+            </div>
+          </div>
+
+          <!-- 模型详情（可展开） -->
+          <div v-if="modelInfo && showModelDetail"
+               class="mt-4 pt-4 border-t space-y-2"
+               style="border-color: var(--border-color);">
+            <!-- 架构参数 -->
+            <div class="text-xs font-semibold mb-2" style="color: var(--text-secondary);">
+              架构参数
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div class="rounded-lg p-2 text-center" style="background: var(--bg-secondary);">
+                <div class="text-xs font-medium" style="color: var(--text-primary);">{{ modelInfo.swin_variant }}</div>
+                <div class="text-xs mt-0.5" style="color: var(--text-secondary);">骨干网络</div>
+              </div>
+              <div class="rounded-lg p-2 text-center" style="background: var(--bg-secondary);">
+                <div class="text-xs font-medium" style="color: var(--text-primary);">{{ modelInfo.fusion_method }}</div>
+                <div class="text-xs mt-0.5" style="color: var(--text-secondary);">融合策略</div>
+              </div>
+              <div class="rounded-lg p-2 text-center" style="background: var(--bg-secondary);">
+                <div class="text-xs font-medium" style="color: var(--text-primary);">{{ modelInfo.img_size }}×{{ modelInfo.img_size }}</div>
+                <div class="text-xs mt-0.5" style="color: var(--text-secondary);">图像尺寸</div>
+              </div>
+              <div class="rounded-lg p-2 text-center" style="background: var(--bg-secondary);">
+                <div class="text-xs font-medium" style="color: var(--text-primary);">Epoch {{ modelInfo.epoch }}</div>
+                <div class="text-xs mt-0.5" style="color: var(--text-secondary);">最佳轮次</div>
+              </div>
+            </div>
+
+            <!-- 验证集指标 -->
+            <div class="text-xs font-semibold mt-3 mb-2" style="color: var(--text-secondary);">
+              验证集指标
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <div class="rounded-lg p-2 text-center" style="background: var(--bg-secondary);">
+                <div class="text-sm font-bold" style="color: #3b82f6;">{{ modelInfo.val_metrics?.accuracy?.toFixed(4) || '—' }}</div>
+                <div class="text-xs mt-0.5" style="color: var(--text-secondary);">Accuracy</div>
+              </div>
+              <div class="rounded-lg p-2 text-center" style="background: var(--bg-secondary);">
+                <div class="text-sm font-bold" style="color: #10b981;">{{ modelInfo.val_metrics?.f1?.toFixed(4) || '—' }}</div>
+                <div class="text-xs mt-0.5" style="color: var(--text-secondary);">F1 Score</div>
+              </div>
+              <div class="rounded-lg p-2 text-center" style="background: var(--bg-secondary);">
+                <div class="text-sm font-bold" style="color: #f59e0b;">{{ modelInfo.val_metrics?.precision?.toFixed(4) || '—' }}</div>
+                <div class="text-xs mt-0.5" style="color: var(--text-secondary);">Precision</div>
+              </div>
+              <div class="rounded-lg p-2 text-center" style="background: var(--bg-secondary);">
+                <div class="text-sm font-bold" style="color: #8b5cf6;">{{ modelInfo.val_metrics?.recall?.toFixed(4) || '—' }}</div>
+                <div class="text-xs mt-0.5" style="color: var(--text-secondary);">Recall</div>
+              </div>
+              <div class="rounded-lg p-2 text-center" style="background: var(--bg-secondary);">
+                <div class="text-sm font-bold" style="color: #ec4899;">{{ modelInfo.val_metrics?.sensitivity?.toFixed(4) || '—' }}</div>
+                <div class="text-xs mt-0.5" style="color: var(--text-secondary);">Sensitivity</div>
+              </div>
+              <div class="rounded-lg p-2 text-center" style="background: var(--bg-secondary);">
+                <div class="text-sm font-bold" style="color: #06b6d4;">{{ modelInfo.val_metrics?.specificity?.toFixed(4) || '—' }}</div>
+                <div class="text-xs mt-0.5" style="color: var(--text-secondary);">Specificity</div>
+              </div>
+            </div>
+
+            <!-- 文件信息 -->
+            <div class="text-xs mt-3 flex justify-between" style="color: var(--text-secondary);">
+              <span>文件大小: {{ modelInfo.checkpoint_size_mb }} MB</span>
+              <span>加载时间: {{ modelInfo.loaded_at }}</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 右侧面板：预测结果可视化（占 3 列） ===== -->
+      <section class="lg:col-span-3 space-y-5">
+
+        <!-- ---------- 3.1 加载态 ---------- -->
+        <div v-if="isInferring"
+             class="result-card loading-card text-center py-12">
+          <div class="inline-block w-16 h-16 border-4 rounded-full animate-spin mb-5"
+               style="border-color: #e2e8f6; border-top-color: #3b82f6;"></div>
+          <p class="text-lg font-semibold" style="color: var(--text-primary);">AI 模型正在分析阴道镜图像…</p>
+          <p class="text-sm mt-2" style="color: var(--text-secondary);">
+            Swin-Transformer 提取特征 · 多图注意力融合 · 二分类预测
+          </p>
+        </div>
+
+        <!-- ---------- 3.2 诊断结果展示 ---------- -->
+        <div v-if="showResult && !isInferring"
+             class="result-card"
+             :class="resultData.prediction === 0 ? 'normal' : 'abnormal'">
+
+          <!-- 诊断结论标题 -->
+          <div class="text-center mb-6">
+            <div class="text-sm mb-2" style="color: var(--text-secondary);">AI 诊断结论</div>
+            <div class="diagnosis-text" :style="resultData.prediction === 0 ? 'color:#2563eb;' : 'color:#dc2626;'">
+              {{ resultData.prediction === 0 ? '✅ 正常宫颈' : '⚠️ 宫颈异常（建议进一步活检）' }}
+            </div>
+            <div class="text-sm mt-1" style="color: var(--text-secondary);">
+              风险等级：{{ resultData.risk_level }}
+            </div>
+          </div>
+
+          <!-- ECharts 概率柱状图 -->
+          <div class="mb-5">
+            <h3 class="text-sm font-semibold mb-2" style="color: var(--text-primary);">预测置信度</h3>
+            <div id="prob-chart" style="width:100%;height:260px;"></div>
+          </div>
+
+          <!-- 辅助信息卡片行 -->
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-5">
+            <div class="rounded-xl p-4 text-center" style="background: var(--bg-secondary);">
+              <div class="text-2xl font-bold" style="color:#3b82f6;">{{ (resultData.normal_prob * 100).toFixed(1) }}%</div>
+              <div class="text-xs mt-1" style="color: var(--text-secondary);">Normal 概率</div>
+            </div>
+            <div class="rounded-xl p-4 text-center" style="background: var(--bg-secondary);">
+              <div class="text-2xl font-bold" style="color:#ef4444;">{{ (resultData.abnormal_prob * 100).toFixed(1) }}%</div>
+              <div class="text-xs mt-1" style="color: var(--text-secondary);">Abnormal 概率</div>
+            </div>
+            <div class="rounded-xl p-4 text-center" style="background: var(--bg-secondary);">
+              <div class="text-2xl font-bold" style="color: var(--text-primary);">{{ resultData.inference_time?.toFixed(2) || '—' }}s</div>
+              <div class="text-xs mt-1" style="color: var(--text-secondary);">推理耗时</div>
+            </div>
+          </div>
+
+          <!-- 注意力权重（如有） -->
+          <div v-if="resultData.attention_weights && resultData.attention_weights.length > 0"
+               class="rounded-xl p-4 mb-4" style="background: var(--bg-secondary);">
+            <h3 class="text-sm font-semibold mb-3" style="color: var(--text-primary);">图像贡献度（注意力权重）</h3>
+            <div class="space-y-2">
+              <div v-for="(w, i) in resultData.attention_weights" :key="i"
+                   class="flex items-center gap-3">
+                <span class="text-xs w-16 flex-shrink-0" style="color: var(--text-secondary);">图像 {{ i+1 }}</span>
+                <div class="flex-1 h-2 rounded-full" style="background:#e2e8f0;">
+                  <div class="h-full rounded-full transition-all duration-500"
+                       :style="{ width: (w*100).toFixed(1)+'%', background: w>0.3 ? '#3b82f6' : '#93c5fd' }"></div>
+                </div>
+                <span class="text-xs w-14 text-right font-mono" style="color: var(--text-secondary);">
+                  {{ (w*100).toFixed(1) }}%
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 操作按钮行 -->
+          <div class="flex flex-wrap gap-3 justify-center">
+            <button @click="exportResult"
+                    class="px-5 py-2 rounded-lg text-sm font-medium transition flex items-center gap-1.5"
+                    style="background:#3b82f6;color:#fff;">
+              📥 导出诊断报告
+            </button>
+            <button @click="resetResult"
+                    class="px-5 py-2 rounded-lg text-sm font-medium transition flex items-center gap-1.5"
+                    style="background: var(--bg-secondary); color: var(--text-primary); border:1px solid var(--border-color);">
+              🔄 重新诊断
+            </button>
+          </div>
+        </div>
+
+        <!-- ---------- 3.3 初始空态 ---------- -->
+        <div v-if="!showResult && !isInferring"
+             class="result-card text-center py-16">
+          <div class="text-5xl mb-4">🔬</div>
+          <p class="text-lg font-medium" style="color: var(--text-primary);">等待上传图像并开始诊断</p>
+          <p class="text-sm mt-2 mx-auto max-w-sm" style="color: var(--text-secondary); line-height:1.7;">
+            请上传同一患者的3–4张阴道镜影像（不同醋酸/碘染色阶段），
+            系统将使用 Swin-Transformer 多图融合模型给出 AI 辅助诊断建议。
+          </p>
+        </div>
+
+        <!-- ---------- 3.4 历史记录面板 ---------- -->
+        <div v-if="history.length > 0"
+             class="rounded-2xl p-6 shadow-sm" style="background: var(--bg-card);">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-base font-semibold flex items-center gap-2" style="color: var(--text-primary);">
+              <span>📋</span> 历史诊断记录（{{ history.length }}）
+            </h2>
+            <button @click="clearHistory"
+                    class="text-xs px-3 py-1 rounded-lg transition"
+                    style="color: #ef4444; background: #fef2f2; border: 1px solid #fecaca;">
+              清空历史
+            </button>
+          </div>
+          <div class="space-y-2 max-h-80 overflow-y-auto">
+            <div v-for="(h, i) in history.slice().reverse()" :key="i"
+                 class="history-item rounded-lg p-3 flex items-center gap-3"
+                 :class="h.prediction === 0 ? 'normal' : 'abnormal'"
+                 style="background: var(--bg-secondary);">
+              <!-- 缩略图 -->
+              <div class="flex-shrink-0 flex gap-1">
+                <img v-for="(thumb, ti) in h.thumbnails.slice(0,3)" :key="ti"
+                     :src="thumb" class="w-10 h-10 rounded object-cover" />
+              </div>
+              <!-- 结果 -->
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-semibold truncate"
+                     :style="{color: h.prediction===0 ? '#2563eb' : '#dc2626'}">
+                  {{ h.prediction === 0 ? '正常宫颈' : '宫颈异常' }}
+                </div>
+                <div class="text-xs" style="color: var(--text-secondary);">
+                  {{ h.imageCount }} 张图像 · 异常概率 {{ (h.abnormalProb*100).toFixed(1) }}%
+                </div>
+              </div>
+              <div class="text-xs flex-shrink-0" style="color: var(--text-secondary);">
+                {{ h.time }}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ========================================================================
+       4. 底部页脚
+       ======================================================================== -->
+  <footer class="border-t py-4 text-center text-xs" style="border-color:var(--border-color); color:var(--text-secondary);">
+    © 2025 宫颈癌阴道镜AI筛查系统 · Swin-Transformer 多图融合模型 · IARC 阴道镜数据集
+  </footer>
+
+  <!-- ========================================================================
+       5. 图片全屏预览弹窗
+       ======================================================================== -->
+  <div v-if="previewVisible" class="preview-overlay" @click="previewVisible = false">
+    <img :src="previewSrc" alt="原图预览" @click.stop />
+  </div>
+
+  <!-- ========================================================================
+       6. 帮助说明弹窗（使用 Element Plus Dialog）
+       ======================================================================== -->
+  <el-dialog v-model="showHelp" title="ℹ️ 项目说明" width="90%" :max-width="620"
+             :close-on-click-modal="true" destroy-on-close center>
+    <div class="help-section" style="font-size:0.9rem; line-height:1.8;">
+      <h3>📊 数据集</h3>
+      <p>本项目基于 <strong>IARCImageBankColpo</strong>（国际癌症研究机构阴道镜图像库）数据集，包含约 200 例患者的阴道镜影像，每例患者采集 3–4 张不同醋酸/碘染色阶段的多模态图像。</p>
+
+      <h3>🧠 模型架构</h3>
+      <p>采用 <strong>Swin-Transformer (Swin-T)</strong> 作为图像特征提取骨干网络，结合 <strong>多头自注意力多图融合模块</strong>（Attention-based Multi-Instance Fusion），将同一患者的多张阴道镜图像特征加权融合，生成患者级诊断向量。分类头使用两层 MLP + Dropout 正则化。</p>
+
+      <h3>🏷️ 二分类任务定义</h3>
+      <p><strong>Normal（正常）</strong>：未见宫颈病变。<br />
+         <strong>Abnormal（异常）</strong>：包含 LSIL（低度鳞状上皮内病变）、HSIL（高度鳞状上皮内病变）、癌变（Cancer），需建议进一步活检确认。</p>
+
+      <h3>⚙️ 推理流程</h3>
+      <p>上传图像 → 预处理（224×224 归一化, ImageNet 统计值）→ Swin-T 逐帧提取特征 → 注意力融合 → 分类头输出 logit → Sigmoid 得到异常概率 → 阈值 0.5 判定 Normal/Abnormal。</p>
+
+      <h3>⚠️ 免责声明</h3>
+      <p style="color:#ef4444;">本系统仅供科研演示与教学参考，<strong>不可替代专业医师诊断</strong>。任何临床决策请以病理活检金标准为准。</p>
+    </div>
+  </el-dialog>
+
+  <!-- ========================================================================
+       7. 错误提示弹窗
+       ======================================================================== -->
+  <el-dialog v-model="errorVisible" title="❌ 诊断失败" width="90%" :max-width="440"
+             :close-on-click-modal="true" destroy-on-close center>
+    <p style="color: var(--text-secondary); line-height:1.7;">{{ errorMessage }}</p>
+    <template #footer>
+      <el-button type="primary" @click="errorVisible = false">确定</el-button>
+    </template>
+  </el-dialog>
+</div>
+
+<!-- ========================================================================
+     外部 JS 依赖（CDN）
+     ======================================================================== -->
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="https://unpkg.com/element-plus"></script>
+<script src="https://unpkg.com/@element-plus/icons-vue"></script>
+<script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+<script src="https://unpkg.com/echarts@5/dist/echarts.min.js"></script>
+
+<script>
+const { createApp, ref, reactive, computed, nextTick, onMounted, watch } = Vue
+// CDN 加载时 ElMessage 在 ElementPlus 命名空间下，需手动解构
+const ElMessage = window.ElMessage || ElementPlus.ElMessage
+
+const app = createApp({
+  // ---- Element Plus 全局注册 ----
+  setup() {
+    // ========================
+    // 响应式状态
+    // ========================
+    const isDarkMode     = ref(false)            // 深色模式
+    const dragOver       = ref(false)            // 拖拽悬停
+    const uploadedFiles  = ref([])              // 已上传文件列表 { file, previewUrl }
+    const isInferring    = ref(false)           // 推理中
+    const showResult     = ref(false)           // 是否展示结果
+    const resultData     = reactive({           // 推理结果数据
+      prediction: 0,
+      prediction_label: '',
+      normal_prob: 0,
+      abnormal_prob: 0,
+      inference_time: 0,
+      num_images: 0,
+      risk_level: '',
+      attention_weights: [],
+    })
+    const history        = ref([])              // 历史记录
+    const previewVisible = ref(false)           // 图片预览弹窗
+    const previewSrc     = ref('')              // 当前预览图片 src
+    const showHelp       = ref(false)           // 帮助弹窗
+    const errorVisible   = ref(false)           // 错误弹窗
+    const errorMessage   = ref('')              // 错误信息
+
+    // ---- 模型信息 ----
+    const modelInfo      = ref(null)            // 从 /api/model_info 获取的模型元数据
+    const showModelDetail = ref(false)          // 是否展开模型详情
+
+    // ---- 从 localStorage 恢复状态 ----
+    onMounted(() => {
+      // 深色模式
+      const savedDark = localStorage.getItem('cervical_dark_mode')
+      if (savedDark === 'true') { isDarkMode.value = true }
+      // 历史记录
+      const savedHistory = localStorage.getItem('cervical_history')
+      if (savedHistory) {
+        try { history.value = JSON.parse(savedHistory) } catch(e) {}
+      }
+      // 获取模型信息
+      fetchModelInfo()
+    })
+
+    // 监听深色模式变化，写入 localStorage + 切换 document class
+    watch(isDarkMode, (val) => {
+      localStorage.setItem('cervical_dark_mode', val)
+      document.documentElement.classList.toggle('dark', val)
+    }, { immediate: true })
+
+    // 监听历史记录变化，写入 localStorage
+    watch(history, (val) => {
+      localStorage.setItem('cervical_history', JSON.stringify(val))
+    }, { deep: true })
+
+    // ========================
+    // 文件处理方法
+    // ========================
+    /** 支持的文件扩展名 */
+    const ALLOWED_TYPES = ['image/jpeg', 'image/png']
+    const ALLOWED_EXTS  = ['.jpg', '.jpeg', '.png']
+    const MAX_FILE_SIZE = 10 * 1024 * 1024  // 10MB
+
+    /**
+     * 校验单个文件
+     * @returns {string|null} 错误信息，null 表示通过
+     */
+    function validateFile(file) {
+      if (!ALLOWED_TYPES.includes(file.type)) {
+        return `文件 "${file.name}" 格式不支持（仅允许 JPG/JPEG/PNG）`
+      }
+      if (file.size > MAX_FILE_SIZE) {
+        return `文件 "${file.name}" 超过 10MB 大小限制`
+      }
+      return null
+    }
+
+    /** 处理文件列表：校验 + 生成预览 URL */
+    function processFiles(files) {
+      const validFiles = []
+      for (const f of files) {
+        const err = validateFile(f)
+        if (err) {
+          ElMessage.warning(err)
+          continue
+        }
+        validFiles.push({
+          file: f,
+          previewUrl: URL.createObjectURL(f),
+        })
+      }
+      if (validFiles.length > 0) {
+        uploadedFiles.value = [...uploadedFiles.value, ...validFiles]
+        ElMessage.success(`已添加 ${validFiles.length} 张图像`)
+      }
+    }
+
+    /** 点击选择文件 */
+    function handleFileSelect(e) {
+      const files = e.target.files
+      if (files && files.length > 0) {
+        processFiles(Array.from(files))
+      }
+      e.target.value = ''  // 重置 input，允许重复选择同一文件
+    }
+
+    /** 拖拽放下 */
+    function handleDrop(e) {
+      dragOver.value = false
+      const files = e.dataTransfer.files
+      if (files && files.length > 0) {
+        processFiles(Array.from(files))
+      }
+    }
+
+    /** 移除单张图片 */
+    function removeFile(idx) {
+      URL.revokeObjectURL(uploadedFiles.value[idx].previewUrl)
+      uploadedFiles.value.splice(idx, 1)
+    }
+
+    /** 一键清空 */
+    function clearAll() {
+      uploadedFiles.value.forEach(f => URL.revokeObjectURL(f.previewUrl))
+      uploadedFiles.value = []
+      showResult.value = false
+    }
+
+    /** 获取最新模型参数信息 */
+    async function fetchModelInfo() {
+      try {
+        const response = await axios.get('/api/model_info', { timeout: 5000 })
+        if (response.data && response.data.status === 'ok') {
+          modelInfo.value = response.data
+        }
+      } catch (err) {
+        // 静默失败 — 模型信息非关键功能
+        console.warn('获取模型信息失败:', err.message)
+      }
+    }
+
+    /** 预览大图 */
+    function previewImage(idx) {
+      previewSrc.value = uploadedFiles.value[idx].previewUrl
+      previewVisible.value = true
+    }
+
+    // ========================
+    // 推理核心方法
+    // ========================
+    /**
+     * 开始 AI 诊断
+     * 发送 multipart/form-data 请求到 FastAPI 后端
+     */
+    async function startInference() {
+      if (uploadedFiles.value.length === 0 || isInferring.value) return
+
+      isInferring.value = true
+      showResult.value = false
+
+      // 构建 FormData
+      const formData = new FormData()
+      uploadedFiles.value.forEach(item => {
+        formData.append('files', item.file, item.file.name)
+      })
+
+      try {
+        // 发送 POST 请求（超时 60s）
+        const response = await axios.post('/api/predict', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: 60000,
+        })
+
+        const data = response.data
+
+        // 填入结果
+        resultData.prediction        = data.prediction
+        resultData.prediction_label  = data.prediction_label
+        resultData.normal_prob       = data.normal_prob
+        resultData.abnormal_prob     = data.abnormal_prob
+        resultData.inference_time    = data.inference_time
+        resultData.num_images        = data.num_images
+        resultData.risk_level        = data.risk_level || ''
+        resultData.attention_weights = data.attention_weights || []
+
+        showResult.value = true
+
+        // 渲染 ECharts 图表
+        await nextTick()
+        renderChart()
+
+        // 保存到历史记录
+        saveToHistory(data)
+
+        ElMessage.success('诊断完成！')
+      } catch (err) {
+        // 错误分类处理
+        let msg = '未知错误'
+        if (err.code === 'ECONNABORTED') {
+          msg = '请求超时（>60s），请检查网络或后端服务状态'
+        } else if (err.response && err.response.data && err.response.data.detail) {
+          msg = err.response.data.detail
+        } else if (err.response) {
+          msg = `后端异常 (HTTP ${err.response.status}): ${err.response.statusText}`
+        } else if (err.message === 'Network Error') {
+          msg = '网络错误：无法连接到推理服务，请确认后端已启动'
+        } else {
+          msg = err.message || '推理请求失败'
+        }
+        errorMessage.value = msg
+        errorVisible.value = true
+      } finally {
+        isInferring.value = false
+      }
+    }
+
+    /** 将诊断结果存入历史记录 */
+    function saveToHistory(data) {
+      const record = {
+        prediction:    data.prediction,
+        abnormalProb:  data.abnormal_prob,
+        normalProb:    data.normal_prob,
+        imageCount:    data.num_images,
+        riskLevel:     data.risk_level || '',
+        thumbnails:    uploadedFiles.value.map(f => f.previewUrl),
+        time:          new Date().toLocaleString('zh-CN'),
+      }
+      history.value.push(record)
+    }
+
+    /** 清空历史 */
+    function clearHistory() {
+      history.value = []
+      ElMessage.success('历史记录已清空')
+    }
+
+    /** 重置结果（不清除图片） */
+    function resetResult() {
+      showResult.value = false
+      // 清除图表
+      const dom = document.getElementById('prob-chart')
+      if (dom) {
+        const instance = echarts.getInstanceByDom(dom)
+        if (instance) instance.dispose()
+      }
+    }
+
+    // ========================
+    // ECharts 图表渲染
+    // ========================
+    function renderChart() {
+      const dom = document.getElementById('prob-chart')
+      if (!dom) return
+      // 销毁旧实例
+      let instance = echarts.getInstanceByDom(dom)
+      if (instance) instance.dispose()
+      instance = echarts.init(dom, isDarkMode.value ? 'dark' : undefined)
+
+      const option = {
+        tooltip: {
+          trigger: 'axis',
+          formatter: (params) => {
+            const p = params[0]
+            return `${p.name}<br/>置信度: <b>${p.value.toFixed(2)}%</b>`
+          },
+        },
+        grid: { left: '8%', right: '8%', top: 20, bottom: 30 },
+        xAxis: {
+          type: 'category',
+          data: ['Normal（正常）', 'Abnormal（异常）'],
+          axisLabel: {
+            fontSize: 13,
+            fontWeight: 'bold',
+            color: isDarkMode.value ? '#cbd5e1' : '#475569',
+          },
+          axisLine: { lineStyle: { color: isDarkMode.value ? '#475569' : '#cbd5e1' } },
+        },
+        yAxis: {
+          type: 'value',
+          name: '置信度 (%)',
+          min: 0,
+          max: 100,
+          axisLabel: { formatter: '{value}%', color: isDarkMode.value ? '#94a3b8' : '#94a3b8' },
+          splitLine: { lineStyle: { color: isDarkMode.value ? '#334155' : '#f1f5f9' } },
+        },
+        series: [{
+          type: 'bar',
+          data: [
+            {
+              value: resultData.normal_prob * 100,
+              itemStyle: {
+                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                  { offset: 0, color: '#60a5fa' },
+                  { offset: 1, color: '#2563eb' },
+                ]),
+                borderRadius: [8, 8, 0, 0],
+              },
+            },
+            {
+              value: resultData.abnormal_prob * 100,
+              itemStyle: {
+                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                  { offset: 0, color: '#f87171' },
+                  { offset: 1, color: '#dc2626' },
+                ]),
+                borderRadius: [8, 8, 0, 0],
+              },
+            },
+          ],
+          barWidth: '50%',
+          label: {
+            show: true,
+            position: 'top',
+            formatter: '{c}%',
+            fontSize: 14,
+            fontWeight: 'bold',
+            color: isDarkMode.value ? '#e2e8f0' : '#334155',
+          },
+          emphasis: {
+            itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0,0,0,.2)' },
+          },
+        }],
+      }
+
+      instance.setOption(option)
+      // 响应式缩放
+      window.addEventListener('resize', () => instance?.resize())
+    }
+
+    // ========================
+    // 导出诊断报告（TXT）
+    // ========================
+    function exportResult() {
+      const lines = [
+        '═══════════════════════════════════════════',
+        '  宫颈癌阴道镜AI筛查诊断报告',
+        '═══════════════════════════════════════════',
+        `诊断时间：  ${new Date().toLocaleString('zh-CN')}`,
+        `上传图像数：${resultData.num_images} 张`,
+        '',
+        '【诊断结论】',
+        `  ${resultData.prediction === 0 ? '正常宫颈 (Normal)' : '宫颈异常 (Abnormal) — 建议进一步活检'}`,
+        '',
+        '【预测概率】',
+        `  Normal 概率：   ${(resultData.normal_prob * 100).toFixed(2)}%`,
+        `  Abnormal 概率： ${(resultData.abnormal_prob * 100).toFixed(2)}%`,
+        '',
+        `【风险等级】${resultData.risk_level}`,
+        `【推理耗时】${resultData.inference_time?.toFixed(2) || 'N/A'} 秒`,
+        '',
+        '【模型信息】Swin-Transformer (Swin-T) + 注意力多图融合',
+        '【数据集】  IARCImageBankColpo 阴道镜图像库',
+        '',
+        '⚠️ 免责声明：本报告仅供科研参考，不可替代专业医师诊断。',
+        '═══════════════════════════════════════════',
+      ]
+      const text = lines.join('\n')
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+      const url  = URL.createObjectURL(blob)
+      const a    = document.createElement('a')
+      a.href     = url
+      a.download = `cervical_screening_report_${Date.now()}.txt`
+      a.click()
+      URL.revokeObjectURL(url)
+      ElMessage.success('诊断报告已导出！')
+    }
+
+    // ========================
+    // 深色模式切换
+    // ========================
+    function toggleDark() {
+      isDarkMode.value = !isDarkMode.value
+      // 如果图表正在显示，重新渲染以匹配主题
+      if (showResult.value && !isInferring.value) {
+        nextTick(() => renderChart())
+      }
+    }
+
+    // ========================
+    // 返回所有响应式数据 & 方法
+    // ========================
+    return {
+      isDarkMode, dragOver,
+      uploadedFiles, isInferring, showResult, resultData,
+      history, previewVisible, previewSrc, showHelp,
+      errorVisible, errorMessage,
+      modelInfo, showModelDetail, fetchModelInfo,
+      handleFileSelect, handleDrop, removeFile, clearAll, previewImage,
+      startInference, clearHistory, resetResult, exportResult, toggleDark,
+    }
+  },
+})
+
+// ---- 使用 Element Plus 全部组件 ----
+app.use(ElementPlus)
+app.mount('#app')
+</script>
+
+</body>
+</html>
