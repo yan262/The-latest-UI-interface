@@ -195,6 +195,56 @@ export function createAppStore(storage) {
     return saved
   }
 
+  function saveDiagnosis(patientInput = {}, recordInput = {}) {
+    const snapshot = {
+      repositories: {
+        patients: patientRepository.list(),
+        records: recordRepository.list(),
+        logs: logRepository.list()
+      },
+      refs: {
+        patients: clone(patients.value),
+        records: clone(records.value),
+        logs: clone(logs.value)
+      }
+    }
+
+    try {
+      const patient = savePatient(patientInput)
+      const patientSnapshot = {
+        ...patient,
+        ...(recordInput.patientSnapshot ?? {}),
+        id: patient.id
+      }
+      const record = addRecord({
+        ...recordInput,
+        patientId: patient.id,
+        patientName: recordInput.patientName ?? patientSnapshot.name ?? patient.name ?? '',
+        medicalNo: recordInput.medicalNo ?? patientSnapshot.medicalNo ?? patient.medicalNo ?? '',
+        patientSnapshot
+      })
+      return { patient, record }
+    } catch (error) {
+      let rollbackError = null
+      for (const [repository, rows] of [
+        [patientRepository, snapshot.repositories.patients],
+        [recordRepository, snapshot.repositories.records],
+        [logRepository, snapshot.repositories.logs]
+      ]) {
+        try {
+          repository.replace(rows)
+        } catch (restoreError) {
+          rollbackError ??= restoreError
+        }
+      }
+      patients.value = clone(snapshot.refs.patients)
+      records.value = clone(snapshot.refs.records)
+      logs.value = clone(snapshot.refs.logs)
+      if (rollbackError) error.rollbackError = rollbackError
+      throw error
+    }
+  }
+
   function deleteRecord(id) {
     const removed = recordRepository.remove(id)
     if (!removed) return null
@@ -297,6 +347,7 @@ export function createAppStore(storage) {
     savePatient,
     deletePatient,
     addRecord,
+    saveDiagnosis,
     deleteRecord,
     clearRecords,
     saveUser,

@@ -3,18 +3,31 @@ import { createAppStore } from './useAppStore'
 
 function createMemoryStorage() {
   const values = new Map()
+  const failures = new Map()
 
   return {
     getItem(key) {
       return values.has(key) ? values.get(key) : null
     },
     setItem(key, value) {
+      if (failures.has(key)) {
+        const error = failures.get(key)
+        failures.delete(key)
+        throw error
+      }
       values.set(key, String(value))
     },
     removeItem(key) {
       values.delete(key)
+    },
+    failNextSet(key, error = new Error(`Failed to write ${key}`)) {
+      failures.set(key, error)
     }
   }
+}
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value))
 }
 
 describe('createAppStore', () => {
@@ -56,6 +69,41 @@ describe('createAppStore', () => {
 
     expect(store.records.value.some((row) => row.patientId === patient.id)).toBe(true)
     expect(store.patients.value.find((row) => row.id === patient.id).followUpStatus).toBe('pending')
+  })
+
+  it('atomically saves and links a diagnosis', () => {
+    const store = createAppStore(createMemoryStorage())
+
+    const saved = store.saveDiagnosis(
+      { medicalNo: 'P014', name: 'Atomic Patient', age: 44 },
+      { prediction: 1, patientSnapshot: { medicalNo: 'P014', name: 'Atomic Patient', age: 44 } }
+    )
+
+    expect(saved.record.patientId).toBe(saved.patient.id)
+    expect(saved.record.patientSnapshot.id).toBe(saved.patient.id)
+    expect(store.patients.value.find((row) => row.id === saved.patient.id).followUpStatus).toBe('pending')
+    expect(store.records.value.some((row) => row.id === saved.record.id)).toBe(true)
+  })
+
+  it('rolls back diagnosis state when the record write fails', () => {
+    const storage = createMemoryStorage()
+    const store = createAppStore(storage)
+    const beforePatients = clone(store.patients.value)
+    const beforeRecords = clone(store.records.value)
+    const beforeLogs = clone(store.logs.value)
+    storage.failNextSet('colposcreen:records', new Error('record write failed'))
+
+    expect(() => store.saveDiagnosis(
+      { medicalNo: 'P015', name: 'Rollback Patient', age: 51 },
+      { prediction: 1, patientSnapshot: { medicalNo: 'P015', name: 'Rollback Patient', age: 51 } }
+    )).toThrow('record write failed')
+
+    expect(store.patients.value).toEqual(beforePatients)
+    expect(store.records.value).toEqual(beforeRecords)
+    expect(store.logs.value).toEqual(beforeLogs)
+    expect(JSON.parse(storage.getItem('colposcreen:patients'))).toEqual(beforePatients)
+    expect(JSON.parse(storage.getItem('colposcreen:records'))).toEqual(beforeRecords)
+    expect(JSON.parse(storage.getItem('colposcreen:logs'))).toEqual(beforeLogs)
   })
 
   it('marks normal results completed without replacing a scheduled follow-up', () => {

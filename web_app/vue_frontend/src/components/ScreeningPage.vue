@@ -136,9 +136,10 @@ import {
   RefreshLeft,
   UploadFilled
 } from '@element-plus/icons-vue'
-import { createScreeningRecord } from '../domain/recordFactory'
+import { createScreeningRecord, hasDiagnosisContextChanged } from '../domain/recordFactory'
 import { normalizePrediction, validateImageMeta } from '../domain/validators'
 import { inferenceService } from '../services/inferenceService'
+import { useAppStore } from '../composables/useAppStore'
 
 const props = defineProps({
   isDark: Boolean,
@@ -166,6 +167,7 @@ const props = defineProps({
 })
 
 const maxSizeMb = 10
+const store = useAppStore()
 const selectedImages = ref([])
 const patientForm = reactive({
   name: '',
@@ -178,12 +180,14 @@ const fileInput = ref(null)
 const isDragging = ref(false)
 const isInferring = ref(false)
 const result = ref(null)
+const diagnosisRecord = ref(null)
 const chartEl = ref(null)
 const previewVisible = ref(false)
 const previewUrl = ref('')
 const errorVisible = ref(false)
 const errorMessage = ref('')
 let chart = null
+let isApplyingPatientContext = false
 
 const isAbnormal = computed(() => result.value?.prediction === 1 || result.value?.prediction_label === 'Abnormal')
 const diagnosisText = computed(() => (isAbnormal.value ? '宫颈异常（建议进一步活检）' : '正常宫颈'))
@@ -222,6 +226,20 @@ watch(
   () => linkPatientByMedicalNo()
 )
 
+watch(
+  () => [patientForm.name, patientForm.medicalNo, patientForm.age, patientForm.examDate, patientForm.hpvTct],
+  () => {
+    if (
+      !isApplyingPatientContext &&
+      diagnosisRecord.value &&
+      hasDiagnosisContextChanged(diagnosisRecord.value.patientSnapshot, patientForm)
+    ) {
+      clearCurrentResult()
+    }
+  },
+  { flush: 'sync' }
+)
+
 function normalizedMedicalNo(value) {
   return String(value ?? '').trim().toLocaleLowerCase()
 }
@@ -232,11 +250,16 @@ function findPatient(medicalNo) {
 }
 
 function applyPatient(patient = {}) {
-  patientForm.name = String(patient.name ?? '')
-  patientForm.age = patient.age ?? null
-  patientForm.medicalNo = String(patient.medicalNo ?? '')
-  patientForm.examDate = patient.examDate ?? ''
-  patientForm.hpvTct = String(patient.hpvTct ?? '')
+  isApplyingPatientContext = true
+  try {
+    patientForm.name = String(patient.name ?? '')
+    patientForm.age = patient.age ?? null
+    patientForm.medicalNo = String(patient.medicalNo ?? '')
+    patientForm.examDate = patient.examDate ?? ''
+    patientForm.hpvTct = String(patient.hpvTct ?? '')
+  } finally {
+    isApplyingPatientContext = false
+  }
 }
 
 function linkPatientByMedicalNo() {
@@ -245,6 +268,7 @@ function linkPatientByMedicalNo() {
 }
 
 function addFiles(files) {
+  let addedValidImage = false
   for (const file of Array.from(files)) {
     const validation = validateImageMeta(file, selectedImages.value.map((item) => item.file))
     if (!validation.valid) {
@@ -257,7 +281,9 @@ function addFiles(files) {
       file,
       url: URL.createObjectURL(file)
     })
+    addedValidImage = true
   }
+  if (addedValidImage) clearCurrentResult()
   if (selectedImages.value.length && (selectedImages.value.length < 3 || selectedImages.value.length > 4)) {
     ElMessage.info('建议单次上传同一患者全部阴道镜图像（3-4张）')
   }
@@ -314,17 +340,21 @@ async function runDiagnosis() {
     const rawResult = await inferenceService.predict(selectedImages.value.map((item) => item.file))
     const normalizedResult = normalizePrediction(rawResult, selectedImages.value.length)
     const existingPatient = findPatient(patientForm.medicalNo)
-    const patient = props.savePatient({
+    const patientInput = {
       id: existingPatient?.id,
       name: patientForm.name.trim(),
       age: patientForm.age,
       medicalNo: patientForm.medicalNo.trim(),
       examDate: patientForm.examDate || '',
       hpvTct: patientForm.hpvTct.trim()
-    })
+    }
     const thumbnails = (await Promise.all(selectedImages.value.map((item) => compressThumbnail(item.file)))).filter(Boolean)
-    props.addRecord(createScreeningRecord(normalizedResult, patient, thumbnails))
+    const saved = store.saveDiagnosis(
+      patientInput,
+      createScreeningRecord(normalizedResult, patientInput, thumbnails)
+    )
     result.value = normalizedResult
+    diagnosisRecord.value = saved.record
     await nextTick()
     renderChart()
     ElMessage.success('AI筛查完成，记录已保存')
@@ -398,17 +428,23 @@ function compressThumbnail(file) {
 }
 
 function exportTxt() {
-  if (!result.value) return
+  const record = diagnosisRecord.value
+  if (!record) return
+  const patientSnapshot = record.patientSnapshot ?? {}
+  const exportDiagnosisText = Number(record.prediction) === 1 ? '宫颈异常（建议进一步活检）' : '正常宫颈'
   const text = [
     '阴道镜宫颈癌AI辅助筛查结果',
-    `患者姓名：${patientForm.name}`,
-    `病历号：${patientForm.medicalNo}`,
-    `诊断结论：${diagnosisText.value}`,
-    `Normal概率：${toPercent(result.value.normalProb)}`,
-    `Abnormal概率：${toPercent(result.value.abnormalProb)}`,
-    `推理耗时：${formatSeconds(result.value.inferenceTime)}`,
-    `上传图片：${result.value.imageCount}张`,
-    `检查时间：${patientForm.examDate || '未填写'}`,
+    `患者姓名：${record.patientName || patientSnapshot.name || ''}`,
+    `病历号：${record.medicalNo || patientSnapshot.medicalNo || ''}`,
+    `年龄：${record.age ?? patientSnapshot.age ?? '未填写'}`,
+    `HPV/TCT初筛结果：${record.hpvTct || patientSnapshot.hpvTct || '未填写'}`,
+    `诊断结论：${exportDiagnosisText}`,
+    `Normal概率：${toPercent(record.normalProb)}`,
+    `Abnormal概率：${toPercent(record.abnormalProb)}`,
+    `推理耗时：${formatSeconds(record.inferenceTime)}`,
+    `上传图片：${record.imageCount}张`,
+    `检查时间：${record.examDate || patientSnapshot.examDate || '未填写'}`,
+    `诊断时间：${record.createdAt}`,
     '说明：本结果仅供科研演示与教学参考，不可替代专业医师诊断。'
   ].join('\n')
   const blob = new Blob([`\uFEFF${text}`], { type: 'text/plain;charset=utf-8' })
@@ -422,6 +458,7 @@ function exportTxt() {
 
 function clearCurrentResult() {
   result.value = null
+  diagnosisRecord.value = null
   chart?.dispose()
   chart = null
 }

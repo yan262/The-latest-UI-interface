@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createScreeningRecord } from './recordFactory'
+import { createScreeningRecord, hasDiagnosisContextChanged } from './recordFactory'
 
 describe('createScreeningRecord', () => {
   it('creates a diagnosis-time patient snapshot', () => {
@@ -45,5 +45,44 @@ describe('createScreeningRecord', () => {
     const record = createScreeningRecord({}, { name: '未建档患者', medicalNo: 'P003' }, [])
 
     expect(record.patientId).toBeNull()
+  })
+
+  it('captures all exportable patient fields at diagnosis time', () => {
+    const record = createScreeningRecord(
+      { prediction: 0 },
+      { name: '李敏', medicalNo: 'P004', age: 42, examDate: '2026-07-17', hpvTct: 'HPV negative' },
+      [],
+      '2026-07-17T09:00:00.000Z'
+    )
+
+    expect(record).toMatchObject({
+      patientName: '李敏',
+      medicalNo: 'P004',
+      age: 42,
+      examDate: '2026-07-17',
+      hpvTct: 'HPV negative',
+      createdAt: '2026-07-17T09:00:00.000Z'
+    })
+  })
+
+  it('detects changes to every diagnosis-context field', () => {
+    const snapshot = {
+      name: '张华',
+      medicalNo: 'P001',
+      age: 40,
+      examDate: '2026-07-17',
+      hpvTct: 'HPV positive'
+    }
+
+    expect(hasDiagnosisContextChanged(snapshot, { ...snapshot })).toBe(false)
+    for (const field of ['name', 'medicalNo', 'age', 'examDate', 'hpvTct']) {
+      expect(hasDiagnosisContextChanged(snapshot, { ...snapshot, [field]: `${snapshot[field]} changed` }), field).toBe(true)
+    }
+  })
+
+  it('ignores patient fields outside the diagnosis context', () => {
+    const snapshot = { name: '张华', medicalNo: 'P001', age: 40, examDate: '', hpvTct: '' }
+
+    expect(hasDiagnosisContextChanged(snapshot, { ...snapshot, phone: '13800000000' })).toBe(false)
   })
 })
