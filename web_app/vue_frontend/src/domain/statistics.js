@@ -68,6 +68,9 @@ export function filterRecords(records = [], filters = {}) {
 export function deriveWorkbenchStats(records = [], patients = [], now = new Date()) {
   const today = now instanceof Date ? now : new Date(now)
   const abnormalRecords = records.filter(isAbnormal)
+  const followUpReminders = patients
+    .filter((patient) => patient?.followUpStatus === 'pending')
+    .sort((first, second) => new Date(second?.updatedAt || 0).getTime() - new Date(first?.updatedAt || 0).getTime())
   const inferenceTimes = records
     .map((record) => Number(record?.inferenceTime))
     .filter(Number.isFinite)
@@ -78,11 +81,9 @@ export function deriveWorkbenchStats(records = [], patients = [], now = new Date
     averageInferenceTime: inferenceTimes.length === 0
       ? 0
       : inferenceTimes.reduce((total, value) => total + value, 0) / inferenceTimes.length,
-    pendingAbnormalReviews: abnormalRecords.length,
+    pendingAbnormalReviews: followUpReminders.length,
     recentRecords: [...records].sort(byMostRecent).slice(0, 5),
-    followUpReminders: patients
-      .filter((patient) => patient?.followUpStatus === 'pending')
-      .sort((first, second) => new Date(second?.updatedAt || 0).getTime() - new Date(first?.updatedAt || 0).getTime())
+    followUpReminders
   }
 }
 

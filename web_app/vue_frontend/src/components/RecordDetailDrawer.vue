@@ -45,18 +45,18 @@
 
       <section class="detail-section">
         <h3>图像缩略图</h3>
-        <div v-if="record.thumbnails?.length" class="thumbnail-grid">
+        <div v-if="safeThumbnails.length" class="thumbnail-grid">
           <el-image
-            v-for="(thumbnail, index) in record.thumbnails"
+            v-for="(thumbnail, index) in safeThumbnails"
             :key="`${record.id}-${index}`"
             :src="thumbnail"
-            :preview-src-list="record.thumbnails"
+            :preview-src-list="safeThumbnails"
             :initial-index="index"
             preview-teleported
             fit="cover"
           />
         </div>
-        <el-empty v-else :image-size="56" description="未保存图像缩略图" />
+        <el-empty v-else :image-size="56" description="无可安全预览的图像" />
       </section>
     </template>
 
@@ -72,6 +72,7 @@
 <script setup>
 import { computed } from 'vue'
 import { Delete, Download } from '@element-plus/icons-vue'
+import { filterSafeHistoryImages } from '../domain/media'
 
 const props = defineProps({
   modelValue: Boolean,
@@ -83,6 +84,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'export', 'delete'])
 
+const safeThumbnails = computed(() => filterSafeHistoryImages(props.record?.thumbnails))
 const patient = computed(() => ({
   ...(props.record?.patientSnapshot ?? {}),
   name: props.record?.patientName ?? props.record?.patientSnapshot?.name ?? '',
