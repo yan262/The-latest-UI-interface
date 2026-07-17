@@ -1,0 +1,278 @@
+import { ref } from 'vue'
+import { formatPredictionLabel } from '../domain/formatters'
+import { createLocalRepository } from '../services/localRepository'
+import { createSeedData } from '../services/seedData'
+
+const DUPLICATE_MEDICAL_NO = '病历号已存在'
+const DUPLICATE_USERNAME = '用户名已存在'
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value))
+}
+
+function createId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
+function timestamp() {
+  return new Date().toISOString()
+}
+
+function normalized(value) {
+  return String(value ?? '').trim().toLocaleLowerCase()
+}
+
+function first(rows, fallback) {
+  return rows[0] ? clone(rows[0]) : clone(fallback)
+}
+
+export function createAppStore(storage) {
+  const seed = createSeedData()
+  const sessionRepository = createLocalRepository('session', seed.session, storage)
+  const patientRepository = createLocalRepository('patients', seed.patients, storage)
+  const recordRepository = createLocalRepository('records', seed.records, storage)
+  const userRepository = createLocalRepository('users', seed.users, storage)
+  const modelSettingsRepository = createLocalRepository('model-settings', seed.modelSettings, storage)
+  const logRepository = createLocalRepository('logs', seed.logs, storage)
+  const profileRepository = createLocalRepository('profile', seed.profile, storage)
+  const screeningPrefillRepository = createLocalRepository('screening-prefill', seed.screeningPrefill, storage)
+
+  const session = ref(first(sessionRepository.list(), seed.session[0]))
+  const patients = ref(patientRepository.list())
+  const records = ref(recordRepository.list())
+  const users = ref(userRepository.list())
+  const modelSettings = ref(first(modelSettingsRepository.list(), seed.modelSettings[0]))
+  const logs = ref(logRepository.list())
+  const profile = ref(first(profileRepository.list(), seed.profile[0]))
+  const screeningPrefill = ref(first(screeningPrefillRepository.list(), null))
+
+  function syncRows(target, repository) {
+    target.value = repository.list()
+  }
+
+  function persistSingleton(target, repository) {
+    repository.replace(target.value ? [target.value] : [])
+    target.value = first(repository.list(), null)
+  }
+
+  function addLog(event = {}) {
+    const entry = {
+      ...event,
+      id: event.id ?? createId(),
+      timestamp: event.timestamp ?? timestamp(),
+      username: session.value.username,
+      role: session.value.role,
+      module: event.module ?? 'system',
+      action: event.action ?? 'update',
+      status: event.status ?? 'success',
+      detail: event.detail ?? ''
+    }
+    const saved = logRepository.upsert(entry)
+    syncRows(logs, logRepository)
+    return saved
+  }
+
+  function login(credentials = {}) {
+    session.value = {
+      authenticated: true,
+      username: String(credentials.username ?? '').trim(),
+      role: credentials.role ?? 'doctor',
+      remember: Boolean(credentials.remember)
+    }
+    persistSingleton(session, sessionRepository)
+    addLog({ module: 'session', action: 'login', detail: 'User signed in' })
+    return clone(session.value)
+  }
+
+  function logout() {
+    addLog({ module: 'session', action: 'logout', detail: 'User signed out' })
+    session.value = { authenticated: false, username: '', role: 'doctor', remember: false }
+    persistSingleton(session, sessionRepository)
+    return clone(session.value)
+  }
+
+  function savePatient(input = {}) {
+    const id = input.id ?? createId()
+    const medicalNo = String(input.medicalNo ?? '').trim()
+    if (patients.value.some((patient) => patient.id !== id && normalized(patient.medicalNo) === normalized(medicalNo))) {
+      throw new Error(DUPLICATE_MEDICAL_NO)
+    }
+
+    const current = patients.value.find((patient) => patient.id === id)
+    const now = timestamp()
+    const patient = {
+      ...current,
+      ...input,
+      id,
+      medicalNo,
+      createdAt: input.createdAt ?? current?.createdAt ?? now,
+      updatedAt: input.updatedAt ?? now,
+      followUpStatus: input.followUpStatus ?? current?.followUpStatus ?? 'pending'
+    }
+    const saved = patientRepository.upsert(patient)
+    syncRows(patients, patientRepository)
+    addLog({ module: 'patients', action: 'save-patient', detail: medicalNo })
+    return saved
+  }
+
+  function deletePatient(id) {
+    const removed = patientRepository.remove(id)
+    if (!removed) return null
+
+    const nextRecords = records.value.map((record) => (
+      record.patientId === id ? { ...record, patientId: null } : record
+    ))
+    recordRepository.replace(nextRecords)
+    syncRows(patients, patientRepository)
+    syncRows(records, recordRepository)
+    addLog({ module: 'patients', action: 'delete-patient', detail: removed.medicalNo })
+    return removed
+  }
+
+  function addRecord(input = {}) {
+    const patient = patients.value.find((row) => row.id === input.patientId)
+    const prediction = Number(input.prediction) === 1 ? 1 : 0
+    const record = {
+      ...input,
+      id: input.id ?? createId(),
+      patientId: input.patientId ?? null,
+      patientName: input.patientName ?? patient?.name ?? '',
+      medicalNo: input.medicalNo ?? patient?.medicalNo ?? '',
+      prediction,
+      predictionLabel: input.predictionLabel ?? formatPredictionLabel(prediction),
+      thumbnails: input.thumbnails ?? [],
+      createdAt: input.createdAt ?? timestamp()
+    }
+    const saved = recordRepository.upsert(record)
+    syncRows(records, recordRepository)
+
+    if (patient) {
+      const followUpStatus = prediction === 1
+        ? 'pending'
+        : patient.followUpStatus === 'scheduled' ? 'scheduled' : 'completed'
+      patientRepository.upsert({ ...patient, followUpStatus, updatedAt: timestamp() })
+      syncRows(patients, patientRepository)
+    }
+
+    addLog({ module: 'records', action: 'add-record', detail: record.medicalNo })
+    return saved
+  }
+
+  function deleteRecord(id) {
+    const removed = recordRepository.remove(id)
+    if (!removed) return null
+    syncRows(records, recordRepository)
+    addLog({ module: 'records', action: 'delete-record', detail: removed.medicalNo })
+    return removed
+  }
+
+  function clearRecords() {
+    recordRepository.clear()
+    syncRows(records, recordRepository)
+    addLog({ module: 'records', action: 'clear-records', detail: 'All records cleared' })
+  }
+
+  function saveUser(input = {}) {
+    const id = input.id ?? createId()
+    const username = String(input.username ?? '').trim()
+    if (users.value.some((user) => user.id !== id && normalized(user.username) === normalized(username))) {
+      throw new Error(DUPLICATE_USERNAME)
+    }
+
+    const current = users.value.find((user) => user.id === id)
+    const user = {
+      ...current,
+      ...input,
+      id,
+      username,
+      enabled: input.enabled ?? current?.enabled ?? true,
+      createdAt: input.createdAt ?? current?.createdAt ?? timestamp()
+    }
+    const saved = userRepository.upsert(user)
+    syncRows(users, userRepository)
+    addLog({ module: 'users', action: 'save-user', detail: username })
+    return saved
+  }
+
+  function toggleUser(id, enabled) {
+    const current = users.value.find((user) => user.id === id)
+    if (!current) return null
+
+    const saved = userRepository.upsert({ ...current, enabled: enabled ?? !current.enabled })
+    syncRows(users, userRepository)
+    addLog({ module: 'users', action: 'toggle-user', detail: saved.username })
+    return saved
+  }
+
+  function saveModelSettings(input = {}) {
+    const settings = {
+      ...modelSettings.value,
+      ...input,
+      id: modelSettings.value?.id ?? 'model-settings',
+      updatedAt: input.updatedAt ?? timestamp(),
+      updatedBy: session.value.username
+    }
+    const saved = modelSettingsRepository.upsert(settings)
+    modelSettings.value = saved
+    addLog({ module: 'model-settings', action: 'save-model-settings', detail: settings.version ?? '' })
+    return saved
+  }
+
+  function saveProfile(input = {}) {
+    const saved = profileRepository.upsert({
+      ...profile.value,
+      ...input,
+      id: profile.value?.id ?? 'profile',
+      updatedAt: input.updatedAt ?? timestamp()
+    })
+    profile.value = saved
+    addLog({ module: 'profile', action: 'save-profile', detail: saved.displayName ?? '' })
+    return saved
+  }
+
+  function setScreeningPrefill(value) {
+    screeningPrefill.value = clone(value)
+    persistSingleton(screeningPrefill, screeningPrefillRepository)
+    addLog({ module: 'screening', action: 'set-screening-prefill', detail: screeningPrefill.value.medicalNo ?? '' })
+    return clone(screeningPrefill.value)
+  }
+
+  function clearScreeningPrefill() {
+    screeningPrefill.value = null
+    persistSingleton(screeningPrefill, screeningPrefillRepository)
+    addLog({ module: 'screening', action: 'clear-screening-prefill', detail: '' })
+  }
+
+  return {
+    session,
+    patients,
+    records,
+    users,
+    modelSettings,
+    logs,
+    profile,
+    screeningPrefill,
+    login,
+    logout,
+    savePatient,
+    deletePatient,
+    addRecord,
+    deleteRecord,
+    clearRecords,
+    saveUser,
+    toggleUser,
+    saveModelSettings,
+    saveProfile,
+    addLog,
+    setScreeningPrefill,
+    clearScreeningPrefill
+  }
+}
+
+let appStore
+
+export function useAppStore() {
+  if (!appStore) appStore = createAppStore()
+  return appStore
+}
