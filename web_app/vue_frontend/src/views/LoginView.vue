@@ -17,7 +17,7 @@
 
         <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="submitLogin">
           <el-form-item label="账号" prop="username">
-            <el-input v-model="form.username" :prefix-icon="User" autocomplete="username" placeholder="doctor / admin" @input="clearFieldError('username')" />
+            <el-input v-model="form.username" :prefix-icon="User" autocomplete="username" placeholder="doctor / admin" @input="clearIdentityErrors" />
           </el-form-item>
           <el-form-item label="密码" prop="password">
             <el-input v-model="form.password" :prefix-icon="Lock" autocomplete="current-password" placeholder="请输入密码" show-password @input="clearFieldError('password')" />
@@ -41,9 +41,9 @@
           </el-form-item>
           <div class="login-options">
             <el-checkbox v-model="form.remember">记住登录状态</el-checkbox>
-            <el-link type="primary" :underline="false">科研演示环境</el-link>
+            <el-link type="primary" underline="never">科研演示环境</el-link>
           </div>
-          <el-button class="login-button" type="primary" size="large" native-type="submit" :loading="isSubmitting">
+          <el-button class="login-button" type="primary" size="large" native-type="submit" :loading="isSubmitting" @click.prevent="submitLogin">
             {{ isSubmitting ? '正在登录' : '登录系统' }}
           </el-button>
         </el-form>
@@ -59,7 +59,7 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 import { Lock, User } from '@element-plus/icons-vue'
 import { validateLogin } from '../domain/validators'
 
@@ -103,6 +103,11 @@ function clearFieldError(field) {
   delete validationErrors[field]
 }
 
+function clearIdentityErrors() {
+  clearFieldError('username')
+  clearFieldError('role')
+}
+
 function refreshCaptcha() {
   captcha.value = createCaptcha()
   form.captcha = ''
@@ -134,6 +139,8 @@ async function submitLogin() {
 
   isSubmitting.value = true
   try {
+    await nextTick()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
     emit('login', {
       username: form.username.trim(),
       role: form.role,
