@@ -3,11 +3,11 @@
     <section class="content-card patient-card">
       <h3>患者信息录入</h3>
       <div class="patient-form">
-        <el-input v-model="patientForm.name" placeholder="患者姓名" clearable />
-        <el-input-number v-model="patientForm.age" :min="0" :max="150" controls-position="right" placeholder="年龄" />
-        <el-input v-model="patientForm.medicalNo" placeholder="病历号" clearable @blur="linkPatientByMedicalNo" />
-        <el-date-picker v-model="patientForm.examDate" type="date" value-format="YYYY-MM-DD" placeholder="检查日期" />
-        <el-input v-model="patientForm.hpvTct" placeholder="HPV/TCT初筛结果（可选）" clearable />
+        <el-input v-model="patientForm.name" placeholder="患者姓名" clearable :disabled="isInferring" />
+        <el-input-number v-model="patientForm.age" :min="0" :max="150" controls-position="right" placeholder="年龄" :disabled="isInferring" />
+        <el-input v-model="patientForm.medicalNo" placeholder="病历号" clearable :disabled="isInferring" @blur="linkPatientByMedicalNo" />
+        <el-date-picker v-model="patientForm.examDate" type="date" value-format="YYYY-MM-DD" placeholder="检查日期" :disabled="isInferring" />
+        <el-input v-model="patientForm.hpvTct" placeholder="HPV/TCT初筛结果（可选）" clearable :disabled="isInferring" />
       </div>
     </section>
 
@@ -18,18 +18,19 @@
             <h3>多图上传区</h3>
             <p>单次上传同一患者全部阴道镜图像（3-4张）</p>
           </div>
-          <el-button v-if="selectedImages.length" text type="danger" :icon="Delete" @click="clearImages">
+          <el-button v-if="selectedImages.length" text type="danger" :icon="Delete" :disabled="isInferring" @click="clearImages">
             清空
           </el-button>
         </div>
 
         <div
           class="upload-console"
-          :class="{ active: isDragging }"
+          :class="{ active: isDragging, disabled: isInferring }"
           role="button"
-          tabindex="0"
-          @click="fileInput?.click()"
-          @dragover.prevent="isDragging = true"
+          :tabindex="isInferring ? -1 : 0"
+          :aria-disabled="isInferring"
+          @click="openFilePicker"
+          @dragover.prevent="handleDragOver"
           @dragleave.prevent="isDragging = false"
           @drop.prevent="handleDrop"
         >
@@ -42,6 +43,7 @@
             type="file"
             accept=".jpg,.jpeg,.png,image/jpeg,image/png"
             multiple
+            :disabled="isInferring"
             @change="handleFileSelect"
           />
         </div>
@@ -51,12 +53,12 @@
             <button v-if="selectedImages[index - 1]" type="button" @click="openPreview(index - 1)">
               <img :src="selectedImages[index - 1].url" :alt="selectedImages[index - 1].file.name" />
             </button>
-            <button v-else type="button" class="empty-slot" @click="fileInput?.click()">
+            <button v-else type="button" class="empty-slot" :disabled="isInferring" @click="openFilePicker">
               <el-icon><UploadFilled /></el-icon>
               <span>图像 {{ index }}</span>
             </button>
             <span v-if="selectedImages[index - 1]">{{ index }}</span>
-            <button v-if="selectedImages[index - 1]" class="remove" type="button" @click="removeImage(index - 1)">
+            <button v-if="selectedImages[index - 1]" class="remove" type="button" :disabled="isInferring" @click="removeImage(index - 1)">
               <el-icon><Close /></el-icon>
             </button>
           </div>
@@ -136,10 +138,14 @@ import {
   RefreshLeft,
   UploadFilled
 } from '@element-plus/icons-vue'
-import { createScreeningRecord, hasDiagnosisContextChanged } from '../domain/recordFactory'
+import {
+  createDiagnosisRequestFingerprint,
+  createScreeningRecord,
+  hasDiagnosisContextChanged,
+  isDiagnosisRequestCurrent as matchesCurrentDiagnosisRequest
+} from '../domain/recordFactory'
 import { normalizePrediction, validateImageMeta } from '../domain/validators'
 import { inferenceService } from '../services/inferenceService'
-import { useAppStore } from '../composables/useAppStore'
 
 const props = defineProps({
   isDark: Boolean,
@@ -152,11 +158,7 @@ const props = defineProps({
     type: Object,
     default: null
   },
-  savePatient: {
-    type: Function,
-    required: true
-  },
-  addRecord: {
+  saveDiagnosis: {
     type: Function,
     required: true
   },
@@ -167,7 +169,6 @@ const props = defineProps({
 })
 
 const maxSizeMb = 10
-const store = useAppStore()
 const selectedImages = ref([])
 const patientForm = reactive({
   name: '',
@@ -188,6 +189,7 @@ const errorVisible = ref(false)
 const errorMessage = ref('')
 let chart = null
 let isApplyingPatientContext = false
+let contextVersion = 0
 
 const isAbnormal = computed(() => result.value?.prediction === 1 || result.value?.prediction_label === 'Abnormal')
 const diagnosisText = computed(() => (isAbnormal.value ? '宫颈异常（建议进一步活检）' : '正常宫颈'))
@@ -200,6 +202,7 @@ const canDiagnose = computed(() => (
 ))
 
 onBeforeUnmount(() => {
+  contextVersion += 1
   revokeImageUrls(selectedImages.value)
   chart?.dispose()
 })
@@ -218,7 +221,7 @@ watch(
     applyPatient(findPatient(prefill.medicalNo) ?? prefill)
     props.clearScreeningPrefill()
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
 
 watch(
@@ -229,13 +232,7 @@ watch(
 watch(
   () => [patientForm.name, patientForm.medicalNo, patientForm.age, patientForm.examDate, patientForm.hpvTct],
   () => {
-    if (
-      !isApplyingPatientContext &&
-      diagnosisRecord.value &&
-      hasDiagnosisContextChanged(diagnosisRecord.value.patientSnapshot, patientForm)
-    ) {
-      clearCurrentResult()
-    }
+    if (!isApplyingPatientContext) invalidateDiagnosisContext()
   },
   { flush: 'sync' }
 )
@@ -250,6 +247,7 @@ function findPatient(medicalNo) {
 }
 
 function applyPatient(patient = {}) {
+  const before = capturePatientContext()
   isApplyingPatientContext = true
   try {
     patientForm.name = String(patient.name ?? '')
@@ -260,6 +258,7 @@ function applyPatient(patient = {}) {
   } finally {
     isApplyingPatientContext = false
   }
+  if (hasDiagnosisContextChanged(before, patientForm)) invalidateDiagnosisContext()
 }
 
 function linkPatientByMedicalNo() {
@@ -268,6 +267,7 @@ function linkPatientByMedicalNo() {
 }
 
 function addFiles(files) {
+  if (isInferring.value) return
   let addedValidImage = false
   for (const file of Array.from(files)) {
     const validation = validateImageMeta(file, selectedImages.value.map((item) => item.file))
@@ -283,7 +283,7 @@ function addFiles(files) {
     })
     addedValidImage = true
   }
-  if (addedValidImage) clearCurrentResult()
+  if (addedValidImage) invalidateDiagnosisContext()
   if (selectedImages.value.length && (selectedImages.value.length < 3 || selectedImages.value.length > 4)) {
     ElMessage.info('建议单次上传同一患者全部阴道镜图像（3-4张）')
   }
@@ -294,12 +294,22 @@ function handleFileSelect(event) {
   event.target.value = ''
 }
 
+function openFilePicker() {
+  if (!isInferring.value) fileInput.value?.click()
+}
+
+function handleDragOver() {
+  if (!isInferring.value) isDragging.value = true
+}
+
 function handleDrop(event) {
   isDragging.value = false
+  if (isInferring.value) return
   addFiles(event.dataTransfer.files || [])
 }
 
 function removeImage(index) {
+  if (isInferring.value) return
   const [removed] = selectedImages.value.splice(index, 1)
   if (removed) {
     if (previewUrl.value === removed.url) {
@@ -308,15 +318,16 @@ function removeImage(index) {
     }
     URL.revokeObjectURL(removed.url)
   }
-  clearCurrentResult()
+  if (removed) invalidateDiagnosisContext()
 }
 
 function clearImages() {
+  if (isInferring.value || selectedImages.value.length === 0) return
   previewVisible.value = false
   previewUrl.value = ''
   revokeImageUrls(selectedImages.value)
   selectedImages.value = []
-  clearCurrentResult()
+  invalidateDiagnosisContext()
 }
 
 function revokeImageUrls(images) {
@@ -333,37 +344,74 @@ async function runDiagnosis() {
     ElMessage.warning('请填写患者姓名和病历号，并上传 3-4 张有效图像后再开始诊断')
     return
   }
+  const request = captureDiagnosisRequest()
   isInferring.value = true
   clearCurrentResult()
 
   try {
-    const rawResult = await inferenceService.predict(selectedImages.value.map((item) => item.file))
-    const normalizedResult = normalizePrediction(rawResult, selectedImages.value.length)
-    const existingPatient = findPatient(patientForm.medicalNo)
-    const patientInput = {
-      id: existingPatient?.id,
-      name: patientForm.name.trim(),
-      age: patientForm.age,
-      medicalNo: patientForm.medicalNo.trim(),
-      examDate: patientForm.examDate || '',
-      hpvTct: patientForm.hpvTct.trim()
-    }
-    const thumbnails = (await Promise.all(selectedImages.value.map((item) => compressThumbnail(item.file)))).filter(Boolean)
-    const saved = store.saveDiagnosis(
-      patientInput,
-      createScreeningRecord(normalizedResult, patientInput, thumbnails)
+    const rawResult = await inferenceService.predict(request.files)
+    if (!isDiagnosisRequestCurrent(request)) return
+    const normalizedResult = normalizePrediction(rawResult, request.imageCount)
+    const thumbnails = (await Promise.all(request.files.map(compressThumbnail))).filter(Boolean)
+    if (!isDiagnosisRequestCurrent(request)) return
+    const saved = props.saveDiagnosis(
+      request.patient,
+      createScreeningRecord(normalizedResult, request.patient, thumbnails)
     )
     result.value = normalizedResult
     diagnosisRecord.value = saved.record
-    await nextTick()
-    renderChart()
+    nextTick(() => {
+      if (isDiagnosisRequestCurrent(request) && diagnosisRecord.value?.id === saved.record.id) renderChart()
+    })
     ElMessage.success('AI筛查完成，记录已保存')
   } catch (error) {
+    if (!isDiagnosisRequestCurrent(request)) return
     errorMessage.value = getErrorMessage(error)
     errorVisible.value = true
   } finally {
     isInferring.value = false
   }
+}
+
+function capturePatientContext() {
+  const existingPatient = findPatient(patientForm.medicalNo)
+  return {
+    id: existingPatient?.id,
+    name: patientForm.name.trim(),
+    age: patientForm.age,
+    medicalNo: patientForm.medicalNo.trim(),
+    examDate: patientForm.examDate || '',
+    hpvTct: patientForm.hpvTct.trim()
+  }
+}
+
+function currentFiles() {
+  return selectedImages.value.map((item) => item.file)
+}
+
+function captureDiagnosisRequest() {
+  const files = currentFiles()
+  const patient = capturePatientContext()
+  return {
+    version: contextVersion,
+    files,
+    patient,
+    imageCount: files.length,
+    fingerprint: createDiagnosisRequestFingerprint(patient, files)
+  }
+}
+
+function isDiagnosisRequestCurrent(request) {
+  return matchesCurrentDiagnosisRequest(
+    request,
+    contextVersion,
+    createDiagnosisRequestFingerprint(patientForm, currentFiles())
+  )
+}
+
+function invalidateDiagnosisContext() {
+  contextVersion += 1
+  clearCurrentResult()
 }
 
 function getErrorMessage(error) {
@@ -573,6 +621,15 @@ function formatSeconds(value) {
   border-color: #79c3ec;
 }
 
+.upload-console.disabled {
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+.upload-console.disabled:hover {
+  border-color: rgba(78, 163, 216, 0.58);
+}
+
 .film-strip {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -659,6 +716,11 @@ function formatSeconds(value) {
   width: 26px;
   height: 26px;
   cursor: pointer;
+}
+
+.film-card button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .diagnosis-console {

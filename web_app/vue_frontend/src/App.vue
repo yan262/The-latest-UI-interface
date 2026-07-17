@@ -33,8 +33,7 @@
             :model-info="modelInfo"
             :patients="store.patients"
             :screening-prefill="store.screeningPrefill"
-            :save-patient="store.savePatient"
-            :add-record="store.addRecord"
+            :save-diagnosis="store.saveDiagnosis"
             :clear-screening-prefill="store.clearScreeningPrefill"
           />
           <PlaceholderView v-else :page-key="activePage" :title="pageTitle" />

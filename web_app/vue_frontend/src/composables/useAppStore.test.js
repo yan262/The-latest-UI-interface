@@ -11,9 +11,12 @@ function createMemoryStorage() {
     },
     setItem(key, value) {
       if (failures.has(key)) {
-        const error = failures.get(key)
-        failures.delete(key)
-        throw error
+        const failure = failures.get(key)
+        failure.remaining -= 1
+        if (failure.remaining === 0) {
+          failures.delete(key)
+          throw failure.error
+        }
       }
       values.set(key, String(value))
     },
@@ -21,7 +24,10 @@ function createMemoryStorage() {
       values.delete(key)
     },
     failNextSet(key, error = new Error(`Failed to write ${key}`)) {
-      failures.set(key, error)
+      failures.set(key, { remaining: 1, error })
+    },
+    failSetOnAttempt(key, attempt, error = new Error(`Failed to write ${key}`)) {
+      failures.set(key, { remaining: attempt, error })
     }
   }
 }
@@ -97,6 +103,48 @@ describe('createAppStore', () => {
       { medicalNo: 'P015', name: 'Rollback Patient', age: 51 },
       { prediction: 1, patientSnapshot: { medicalNo: 'P015', name: 'Rollback Patient', age: 51 } }
     )).toThrow('record write failed')
+
+    expect(store.patients.value).toEqual(beforePatients)
+    expect(store.records.value).toEqual(beforeRecords)
+    expect(store.logs.value).toEqual(beforeLogs)
+    expect(JSON.parse(storage.getItem('colposcreen:patients'))).toEqual(beforePatients)
+    expect(JSON.parse(storage.getItem('colposcreen:records'))).toEqual(beforeRecords)
+    expect(JSON.parse(storage.getItem('colposcreen:logs'))).toEqual(beforeLogs)
+  })
+
+  it('rolls back a persisted record when the follow-up patient write fails', () => {
+    const storage = createMemoryStorage()
+    const store = createAppStore(storage)
+    const beforePatients = clone(store.patients.value)
+    const beforeRecords = clone(store.records.value)
+    const beforeLogs = clone(store.logs.value)
+    storage.failSetOnAttempt('colposcreen:patients', 2, new Error('follow-up write failed'))
+
+    expect(() => store.saveDiagnosis(
+      { medicalNo: 'P016', name: 'Follow-up Rollback', age: 46 },
+      { prediction: 0, patientSnapshot: { medicalNo: 'P016', name: 'Follow-up Rollback', age: 46 } }
+    )).toThrow('follow-up write failed')
+
+    expect(store.patients.value).toEqual(beforePatients)
+    expect(store.records.value).toEqual(beforeRecords)
+    expect(store.logs.value).toEqual(beforeLogs)
+    expect(JSON.parse(storage.getItem('colposcreen:patients'))).toEqual(beforePatients)
+    expect(JSON.parse(storage.getItem('colposcreen:records'))).toEqual(beforeRecords)
+    expect(JSON.parse(storage.getItem('colposcreen:logs'))).toEqual(beforeLogs)
+  })
+
+  it('rolls back persisted diagnosis state when the record audit write fails', () => {
+    const storage = createMemoryStorage()
+    const store = createAppStore(storage)
+    const beforePatients = clone(store.patients.value)
+    const beforeRecords = clone(store.records.value)
+    const beforeLogs = clone(store.logs.value)
+    storage.failSetOnAttempt('colposcreen:logs', 2, new Error('record audit write failed'))
+
+    expect(() => store.saveDiagnosis(
+      { medicalNo: 'P017', name: 'Audit Rollback', age: 47 },
+      { prediction: 1, patientSnapshot: { medicalNo: 'P017', name: 'Audit Rollback', age: 47 } }
+    )).toThrow('record audit write failed')
 
     expect(store.patients.value).toEqual(beforePatients)
     expect(store.records.value).toEqual(beforeRecords)
