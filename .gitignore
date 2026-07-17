@@ -17,6 +17,7 @@ env/
 .vscode/
 .idea/
 .worktrees/
+.superpowers/sdd/
 
 # Output / checkpoints
 output/

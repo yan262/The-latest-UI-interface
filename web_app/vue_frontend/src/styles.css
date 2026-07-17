@@ -1,0 +1,48 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color: #1f2a37;
+  background: #f3fafd;
+  font-family:
+    Inter, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", Arial,
+    sans-serif;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  background:
+    linear-gradient(180deg, rgba(238, 248, 253, 0.92), rgba(255, 255, 255, 0.96)),
+    #f3fafd;
+}
+
+html.dark body {
+  background:
+    linear-gradient(180deg, rgba(16, 28, 42, 0.98), rgba(10, 18, 28, 1)),
+    #0a121c;
+  color: #e5eef7;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.el-dialog {
+  border-radius: 12px;
+}
+
+.dark .el-dialog,
+.dark .el-card,
+.dark .el-message-box {
+  --el-bg-color: #142131;
+  --el-text-color-primary: #e5eef7;
+  --el-text-color-regular: #b8c7d8;
+  --el-border-color: #27394f;
+}
