@@ -51,6 +51,14 @@
             :clear-records="store.clearRecords"
             @open-screening="navigate('screening')"
           />
+          <PatientsView
+            v-else-if="activePage === 'patient'"
+            :patients="store.patients"
+            :records="store.records"
+            :save-patient="store.savePatient"
+            :delete-patient="store.deletePatient"
+            @start-screening="handleStartScreening"
+          />
           <PlaceholderView v-else :page-key="activePage" :title="pageTitle" />
         </main>
       </div>
@@ -75,6 +83,7 @@ import ScreeningPage from './components/ScreeningPage.vue'
 import { useAppStore } from './composables/useAppStore'
 import LoginView from './views/LoginView.vue'
 import PlaceholderView from './views/PlaceholderView.vue'
+import PatientsView from './views/PatientsView.vue'
 import RecordsView from './views/RecordsView.vue'
 import WorkbenchView from './views/WorkbenchView.vue'
 
@@ -121,6 +130,11 @@ function resolvePage(pageKey, role) {
 function navigate(pageKey) {
   activePage.value = resolvePage(pageKey, session.value.role)
   localStorage.setItem(LAST_PAGE_STORAGE_KEY, activePage.value)
+}
+
+function handleStartScreening(patient) {
+  store.setScreeningPrefill(patient)
+  navigate('screening')
 }
 
 function handleLogin(credentials) {
