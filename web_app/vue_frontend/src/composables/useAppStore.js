@@ -27,6 +27,11 @@ function first(rows, fallback) {
   return rows[0] ? clone(rows[0]) : clone(fallback)
 }
 
+function listOrSeed(repository, seed) {
+  const rows = repository.list()
+  return rows.length > 0 ? rows : repository.replace(seed)
+}
+
 export function createAppStore(storage) {
   const seed = createSeedData()
   const sessionRepository = createLocalRepository('session', seed.session, storage)
@@ -39,12 +44,12 @@ export function createAppStore(storage) {
   const screeningPrefillRepository = createLocalRepository('screening-prefill', seed.screeningPrefill, storage)
 
   const session = ref(first(sessionRepository.list(), seed.session[0]))
-  const patients = ref(patientRepository.list())
-  const records = ref(recordRepository.list())
-  const users = ref(userRepository.list())
-  const modelSettings = ref(first(modelSettingsRepository.list(), seed.modelSettings[0]))
-  const logs = ref(logRepository.list())
-  const profile = ref(first(profileRepository.list(), seed.profile[0]))
+  const patients = ref(listOrSeed(patientRepository, seed.patients))
+  const records = ref(listOrSeed(recordRepository, seed.records))
+  const users = ref(listOrSeed(userRepository, seed.users))
+  const modelSettings = ref(first(listOrSeed(modelSettingsRepository, seed.modelSettings), seed.modelSettings[0]))
+  const logs = ref(listOrSeed(logRepository, seed.logs))
+  const profile = ref(first(listOrSeed(profileRepository, seed.profile), seed.profile[0]))
   const screeningPrefill = ref(first(screeningPrefillRepository.list(), null))
 
   function syncRows(target, repository) {
@@ -54,6 +59,36 @@ export function createAppStore(storage) {
   function persistSingleton(target, repository) {
     repository.replace(target.value ? [target.value] : [])
     target.value = first(repository.list(), null)
+  }
+
+  function reconcilePatientFollowUp(patientIds) {
+    const affectedIds = new Set(patientIds.filter(Boolean))
+    if (affectedIds.size === 0) return
+
+    const now = timestamp()
+    let changed = false
+    const nextPatients = patients.value.map((patient) => {
+      if (!affectedIds.has(patient.id)) return patient
+
+      const linkedRecords = records.value.filter((record) => record.patientId === patient.id)
+      const hasAbnormal = linkedRecords.some((record) => (
+        Number(record.prediction) === 1 || normalized(record.predictionLabel) === 'abnormal'
+      ))
+      const followUpStatus = hasAbnormal
+        ? 'pending'
+        : linkedRecords.length > 0 && patient.followUpStatus === 'scheduled'
+          ? 'scheduled'
+          : 'completed'
+
+      if (patient.followUpStatus === followUpStatus) return patient
+      changed = true
+      return { ...patient, followUpStatus, updatedAt: now }
+    })
+
+    if (changed) {
+      patientRepository.replace(nextPatients)
+      syncRows(patients, patientRepository)
+    }
   }
 
   function addLog(event = {}) {
@@ -163,13 +198,16 @@ export function createAppStore(storage) {
     const removed = recordRepository.remove(id)
     if (!removed) return null
     syncRows(records, recordRepository)
+    reconcilePatientFollowUp([removed.patientId])
     addLog({ module: 'records', action: 'delete-record', detail: removed.medicalNo })
     return removed
   }
 
   function clearRecords() {
+    const affectedPatientIds = records.value.map((record) => record.patientId)
     recordRepository.clear()
     syncRows(records, recordRepository)
+    reconcilePatientFollowUp(affectedPatientIds)
     addLog({ module: 'records', action: 'clear-records', detail: 'All records cleared' })
   }
 

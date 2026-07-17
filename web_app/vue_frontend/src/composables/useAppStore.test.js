@@ -18,6 +18,29 @@ function createMemoryStorage() {
 }
 
 describe('createAppStore', () => {
+  it('reseeds empty domain repositories while preserving empty transient state', () => {
+    const storage = createMemoryStorage()
+    const domainKeys = ['patients', 'records', 'users', 'model-settings', 'logs', 'profile']
+    for (const key of [...domainKeys, 'session', 'screening-prefill']) {
+      storage.setItem(`colposcreen:${key}`, '[]')
+    }
+
+    const store = createAppStore(storage)
+
+    for (const key of domainKeys) {
+      expect(JSON.parse(storage.getItem(`colposcreen:${key}`)).length, key).toBeGreaterThan(0)
+    }
+    expect(store.patients.value.length).toBeGreaterThan(0)
+    expect(store.records.value.length).toBeGreaterThan(0)
+    expect(store.users.value.length).toBeGreaterThan(0)
+    expect(store.modelSettings.value).toBeTruthy()
+    expect(store.logs.value.length).toBeGreaterThan(0)
+    expect(store.profile.value).toBeTruthy()
+    expect(storage.getItem('colposcreen:session')).toBe('[]')
+    expect(storage.getItem('colposcreen:screening-prefill')).toBe('[]')
+    expect(store.screeningPrefill.value).toBeNull()
+  })
+
   it('rejects duplicate medical numbers', () => {
     const store = createAppStore(createMemoryStorage())
     store.savePatient({ id: '1', medicalNo: 'P001', name: 'First', age: 40 })
@@ -59,6 +82,79 @@ describe('createAppStore', () => {
       patientName: 'Snapshot',
       medicalNo: 'P005'
     })
+  })
+
+  it('reconciles follow-up from remaining records after record deletion', () => {
+    const store = createAppStore(createMemoryStorage())
+    const patient = store.savePatient({ medicalNo: 'P007', name: 'Mixed Results', age: 45 })
+    store.addRecord({ patientId: patient.id, prediction: 0 })
+    const abnormal = store.addRecord({ patientId: patient.id, prediction: 1 })
+
+    store.deleteRecord(abnormal.id)
+
+    expect(store.patients.value.find((row) => row.id === patient.id).followUpStatus).toBe('completed')
+  })
+
+  it('uses completed when the last linked record is deleted', () => {
+    const store = createAppStore(createMemoryStorage())
+    const patient = store.savePatient({ medicalNo: 'P008', name: 'Last Record', age: 45 })
+    const abnormal = store.addRecord({ patientId: patient.id, prediction: 1 })
+
+    store.deleteRecord(abnormal.id)
+
+    expect(store.patients.value.find((row) => row.id === patient.id).followUpStatus).toBe('completed')
+  })
+
+  it('uses pending when an abnormal linked record remains', () => {
+    const store = createAppStore(createMemoryStorage())
+    const patient = store.savePatient({ medicalNo: 'P013', name: 'Abnormal Remains', age: 45 })
+    store.addRecord({ patientId: patient.id, prediction: 1 })
+    const normal = store.addRecord({ patientId: patient.id, prediction: 0 })
+
+    store.deleteRecord(normal.id)
+
+    expect(store.patients.value.find((row) => row.id === patient.id).followUpStatus).toBe('pending')
+  })
+
+  it('preserves scheduled follow-up while normal linked records remain', () => {
+    const store = createAppStore(createMemoryStorage())
+    const patient = store.savePatient({
+      medicalNo: 'P009',
+      name: 'Scheduled Follow-up',
+      age: 45,
+      followUpStatus: 'scheduled'
+    })
+    const first = store.addRecord({ patientId: patient.id, prediction: 0 })
+    store.addRecord({ patientId: patient.id, prediction: 0 })
+
+    store.deleteRecord(first.id)
+
+    expect(store.patients.value.find((row) => row.id === patient.id).followUpStatus).toBe('scheduled')
+  })
+
+  it('reconciles affected patients to completed when clearing records', () => {
+    const store = createAppStore(createMemoryStorage())
+    const abnormal = store.savePatient({ medicalNo: 'P010', name: 'Abnormal', age: 45 })
+    const scheduled = store.savePatient({
+      medicalNo: 'P011',
+      name: 'Scheduled',
+      age: 45,
+      followUpStatus: 'scheduled'
+    })
+    const unaffected = store.savePatient({
+      medicalNo: 'P012',
+      name: 'Unaffected',
+      age: 45,
+      followUpStatus: 'scheduled'
+    })
+    store.addRecord({ patientId: abnormal.id, prediction: 1 })
+    store.addRecord({ patientId: scheduled.id, prediction: 0 })
+
+    store.clearRecords()
+
+    expect(store.patients.value.find((row) => row.id === abnormal.id).followUpStatus).toBe('completed')
+    expect(store.patients.value.find((row) => row.id === scheduled.id).followUpStatus).toBe('completed')
+    expect(store.patients.value.find((row) => row.id === unaffected.id).followUpStatus).toBe('scheduled')
   })
 
   it('rejects duplicate usernames without regard to case', () => {

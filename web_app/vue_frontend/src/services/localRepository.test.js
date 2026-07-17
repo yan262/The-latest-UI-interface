@@ -58,6 +58,7 @@ describe('createLocalRepository', () => {
     expect(repository.remove('one')).toEqual({ id: 'one', value: 2 })
     expect(repository.list()).toEqual([{ id: 'two', value: 3 }])
     expect(repository.clear()).toEqual([])
+    expect(repository.list()).toEqual([])
   })
 })
 
