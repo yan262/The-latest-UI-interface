@@ -36,6 +36,21 @@
             :save-diagnosis="store.saveDiagnosis"
             :clear-screening-prefill="store.clearScreeningPrefill"
           />
+          <WorkbenchView
+            v-else-if="activePage === 'workbench'"
+            :records="store.records"
+            :patients="store.patients"
+            @open-screening="navigate('screening')"
+            @open-records="navigate('records')"
+            @open-patients="navigate('patient')"
+          />
+          <RecordsView
+            v-else-if="activePage === 'records'"
+            :records="store.records"
+            :delete-record="store.deleteRecord"
+            :clear-records="store.clearRecords"
+            @open-screening="navigate('screening')"
+          />
           <PlaceholderView v-else :page-key="activePage" :title="pageTitle" />
         </main>
       </div>
@@ -60,6 +75,8 @@ import ScreeningPage from './components/ScreeningPage.vue'
 import { useAppStore } from './composables/useAppStore'
 import LoginView from './views/LoginView.vue'
 import PlaceholderView from './views/PlaceholderView.vue'
+import RecordsView from './views/RecordsView.vue'
+import WorkbenchView from './views/WorkbenchView.vue'
 
 const LAST_PAGE_STORAGE_KEY = 'colposcreen:last-page'
 
