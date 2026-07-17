@@ -115,7 +115,8 @@ export function createAppStore(storage) {
       role: credentials.role ?? 'doctor',
       remember: Boolean(credentials.remember)
     }
-    persistSingleton(session, sessionRepository)
+    if (session.value.remember) persistSingleton(session, sessionRepository)
+    else sessionRepository.clear()
     addLog({ module: 'session', action: 'login', detail: 'User signed in' })
     return clone(session.value)
   }
@@ -123,7 +124,7 @@ export function createAppStore(storage) {
   function logout() {
     addLog({ module: 'session', action: 'logout', detail: 'User signed out' })
     session.value = { authenticated: false, username: '', role: 'doctor', remember: false }
-    persistSingleton(session, sessionRepository)
+    sessionRepository.clear()
     return clone(session.value)
   }
 

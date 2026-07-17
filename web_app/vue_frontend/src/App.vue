@@ -58,7 +58,6 @@ import { useAppStore } from './composables/useAppStore'
 import LoginView from './views/LoginView.vue'
 import PlaceholderView from './views/PlaceholderView.vue'
 
-const SESSION_STORAGE_KEY = 'colposcreen:session'
 const LAST_PAGE_STORAGE_KEY = 'colposcreen:last-page'
 
 const menuItems = [
@@ -106,14 +105,11 @@ function navigate(pageKey) {
 
 function handleLogin(credentials) {
   store.login(credentials)
-  if (!credentials.remember) localStorage.removeItem(SESSION_STORAGE_KEY)
-  navigate(defaultPage(credentials.role))
+  activePage.value = resolvePage(localStorage.getItem(LAST_PAGE_STORAGE_KEY), credentials.role)
 }
 
 function handleLogout() {
   store.logout()
-  localStorage.removeItem(SESSION_STORAGE_KEY)
-  localStorage.removeItem(LAST_PAGE_STORAGE_KEY)
   activePage.value = defaultPage('doctor')
 }
 

@@ -177,7 +177,47 @@ describe('createAppStore', () => {
     ]))
   })
 
-  it('persists session changes and audit events with the active user', () => {
+  it('keeps a non-remembered login live without persisting the session', () => {
+    const storage = createMemoryStorage()
+    const store = createAppStore(storage)
+
+    store.login({ username: 'doctor', role: 'doctor', remember: false })
+
+    expect(store.session.value).toEqual({
+      authenticated: true,
+      username: 'doctor',
+      role: 'doctor',
+      remember: false
+    })
+    expect(storage.getItem('colposcreen:session')).toBe('[]')
+  })
+
+  it('persists a remembered login', () => {
+    const storage = createMemoryStorage()
+    const store = createAppStore(storage)
+
+    store.login({ username: 'admin', role: 'admin', remember: true })
+
+    expect(JSON.parse(storage.getItem('colposcreen:session'))).toEqual([{
+      authenticated: true,
+      username: 'admin',
+      role: 'admin',
+      remember: true
+    }])
+  })
+
+  it('clears persisted session state on logout', () => {
+    const storage = createMemoryStorage()
+    const store = createAppStore(storage)
+
+    store.login({ username: 'doctor', role: 'doctor', remember: true })
+    store.logout()
+
+    expect(store.session.value.authenticated).toBe(false)
+    expect(storage.getItem('colposcreen:session')).toBe('[]')
+  })
+
+  it('writes audit events with the active user', () => {
     const storage = createMemoryStorage()
     const store = createAppStore(storage)
 
@@ -185,7 +225,6 @@ describe('createAppStore', () => {
     store.saveModelSettings({ version: 'v2.0.0' })
     store.logout()
 
-    expect(JSON.parse(storage.getItem('colposcreen:session'))[0].authenticated).toBe(false)
     expect(store.logs.value.some((log) => log.action === 'save-model-settings' && log.username === 'doctor' && log.role === 'doctor')).toBe(true)
   })
 })

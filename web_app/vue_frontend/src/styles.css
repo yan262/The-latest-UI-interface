@@ -415,6 +415,29 @@ input {
   --el-border-color: #27394f;
 }
 
+@media (max-width: 1180px) {
+  .sidebar {
+    width: 208px;
+  }
+
+  .topbar {
+    gap: 14px;
+    padding: 0 18px;
+  }
+
+  .topbar-actions {
+    gap: 8px;
+  }
+
+  .user-entry span {
+    max-width: 112px;
+  }
+
+  .content-area {
+    padding: 16px;
+  }
+}
+
 @media (max-width: 1000px) {
   .login-page {
     grid-template-columns: minmax(300px, 0.9fr) minmax(360px, 1fr);
