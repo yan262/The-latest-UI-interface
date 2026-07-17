@@ -31,7 +31,11 @@
             v-if="activePage === 'screening'"
             :is-dark="isDark"
             :model-info="modelInfo"
-            @diagnosed="store.addRecord"
+            :patients="store.patients"
+            :screening-prefill="store.screeningPrefill"
+            :save-patient="store.savePatient"
+            :add-record="store.addRecord"
+            :clear-screening-prefill="store.clearScreeningPrefill"
           />
           <PlaceholderView v-else :page-key="activePage" :title="pageTitle" />
         </main>

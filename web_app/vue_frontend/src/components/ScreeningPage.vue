@@ -3,11 +3,11 @@
     <section class="content-card patient-card">
       <h3>患者信息录入</h3>
       <div class="patient-form">
-        <el-input placeholder="患者姓名" />
-        <el-input placeholder="年龄" />
-        <el-input placeholder="病历号" />
-        <el-date-picker type="date" placeholder="检查日期" />
-        <el-input placeholder="HPV/TCT初筛结果（可选）" />
+        <el-input v-model="patientForm.name" placeholder="患者姓名" clearable />
+        <el-input-number v-model="patientForm.age" :min="0" :max="150" controls-position="right" placeholder="年龄" />
+        <el-input v-model="patientForm.medicalNo" placeholder="病历号" clearable @blur="linkPatientByMedicalNo" />
+        <el-date-picker v-model="patientForm.examDate" type="date" value-format="YYYY-MM-DD" placeholder="检查日期" />
+        <el-input v-model="patientForm.hpvTct" placeholder="HPV/TCT初筛结果（可选）" clearable />
       </div>
     </section>
 
@@ -46,13 +46,17 @@
           />
         </div>
 
-        <div v-if="selectedImages.length" class="film-strip">
-          <div v-for="(item, index) in selectedImages" :key="item.id" class="film-card">
-            <button type="button" @click="openPreview(index)">
-              <img :src="item.url" :alt="item.file.name" />
+        <div class="film-strip" aria-label="已选图像">
+          <div v-for="index in 4" :key="index" class="film-card" :class="{ empty: !selectedImages[index - 1] }">
+            <button v-if="selectedImages[index - 1]" type="button" @click="openPreview(index - 1)">
+              <img :src="selectedImages[index - 1].url" :alt="selectedImages[index - 1].file.name" />
             </button>
-            <span>{{ index + 1 }}</span>
-            <button class="remove" type="button" @click="removeImage(index)">
+            <button v-else type="button" class="empty-slot" @click="fileInput?.click()">
+              <el-icon><UploadFilled /></el-icon>
+              <span>图像 {{ index }}</span>
+            </button>
+            <span v-if="selectedImages[index - 1]">{{ index }}</span>
+            <button v-if="selectedImages[index - 1]" class="remove" type="button" @click="removeImage(index - 1)">
               <el-icon><Close /></el-icon>
             </button>
           </div>
@@ -68,7 +72,7 @@
           <el-button
             type="primary"
             :loading="isInferring"
-            :disabled="!selectedImages.length || isInferring"
+            :disabled="!canDiagnose"
             @click="runDiagnosis"
           >
             {{ isInferring ? '模型推理中' : '开始AI筛查' }}
@@ -98,10 +102,10 @@
           <div>
             <div ref="chartEl" class="chart-box"></div>
             <div class="result-metrics">
-              <div><span>Normal</span><strong>{{ toPercent(result.normal_prob) }}</strong></div>
-              <div><span>Abnormal</span><strong>{{ toPercent(result.abnormal_prob) }}</strong></div>
-              <div><span>推理耗时</span><strong>{{ formatSeconds(result.inference_time) }}</strong></div>
-              <div><span>图片数量</span><strong>{{ result.num_images }}张</strong></div>
+              <div><span>Normal</span><strong>{{ toPercent(result.normalProb) }}</strong></div>
+              <div><span>Abnormal</span><strong>{{ toPercent(result.abnormalProb) }}</strong></div>
+              <div><span>推理耗时</span><strong>{{ formatSeconds(result.inferenceTime) }}</strong></div>
+              <div><span>图片数量</span><strong>{{ result.imageCount }}张</strong></div>
             </div>
           </div>
         </div>
@@ -120,8 +124,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import axios from 'axios'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import {
@@ -133,16 +136,44 @@ import {
   RefreshLeft,
   UploadFilled
 } from '@element-plus/icons-vue'
+import { createScreeningRecord } from '../domain/recordFactory'
+import { normalizePrediction, validateImageMeta } from '../domain/validators'
+import { inferenceService } from '../services/inferenceService'
 
 const props = defineProps({
   isDark: Boolean,
-  modelInfo: Object
+  modelInfo: Object,
+  patients: {
+    type: Array,
+    default: () => []
+  },
+  screeningPrefill: {
+    type: Object,
+    default: null
+  },
+  savePatient: {
+    type: Function,
+    required: true
+  },
+  addRecord: {
+    type: Function,
+    required: true
+  },
+  clearScreeningPrefill: {
+    type: Function,
+    required: true
+  }
 })
-
-const emit = defineEmits(['diagnosed'])
 
 const maxSizeMb = 10
 const selectedImages = ref([])
+const patientForm = reactive({
+  name: '',
+  age: null,
+  medicalNo: '',
+  examDate: '',
+  hpvTct: ''
+})
 const fileInput = ref(null)
 const isDragging = ref(false)
 const isInferring = ref(false)
@@ -156,9 +187,16 @@ let chart = null
 
 const isAbnormal = computed(() => result.value?.prediction === 1 || result.value?.prediction_label === 'Abnormal')
 const diagnosisText = computed(() => (isAbnormal.value ? '宫颈异常（建议进一步活检）' : '正常宫颈'))
+const hasRequiredPatientFields = computed(() => patientForm.name.trim() && patientForm.medicalNo.trim())
+const canDiagnose = computed(() => (
+  Boolean(hasRequiredPatientFields.value) &&
+  selectedImages.value.length >= 3 &&
+  selectedImages.value.length <= 4 &&
+  !isInferring.value
+))
 
 onBeforeUnmount(() => {
-  selectedImages.value.forEach((item) => URL.revokeObjectURL(item.url))
+  revokeImageUrls(selectedImages.value)
   chart?.dispose()
 })
 
@@ -169,27 +207,57 @@ watch(
   }
 )
 
-function validateFile(file) {
-  const extOk = /\.(jpe?g|png)$/i.test(file.name)
-  if ((!['image/jpeg', 'image/png'].includes(file.type) && !extOk) || file.size > maxSizeMb * 1024 * 1024) {
-    return `文件 ${file.name} 不符合 jpg/png 格式或 ${maxSizeMb}MB 大小限制`
-  }
-  return ''
+watch(
+  () => props.screeningPrefill,
+  (prefill) => {
+    if (!prefill) return
+    applyPatient(findPatient(prefill.medicalNo) ?? prefill)
+    props.clearScreeningPrefill()
+  },
+  { immediate: true }
+)
+
+watch(
+  () => patientForm.medicalNo,
+  () => linkPatientByMedicalNo()
+)
+
+function normalizedMedicalNo(value) {
+  return String(value ?? '').trim().toLocaleLowerCase()
+}
+
+function findPatient(medicalNo) {
+  const target = normalizedMedicalNo(medicalNo)
+  return target ? props.patients.find((patient) => normalizedMedicalNo(patient.medicalNo) === target) : null
+}
+
+function applyPatient(patient = {}) {
+  patientForm.name = String(patient.name ?? '')
+  patientForm.age = patient.age ?? null
+  patientForm.medicalNo = String(patient.medicalNo ?? '')
+  patientForm.examDate = patient.examDate ?? ''
+  patientForm.hpvTct = String(patient.hpvTct ?? '')
+}
+
+function linkPatientByMedicalNo() {
+  const patient = findPatient(patientForm.medicalNo)
+  if (patient) applyPatient(patient)
 }
 
 function addFiles(files) {
-  Array.from(files).forEach((file) => {
-    const err = validateFile(file)
-    if (err) {
-      ElMessage.warning(err)
-      return
+  for (const file of Array.from(files)) {
+    const validation = validateImageMeta(file, selectedImages.value.map((item) => item.file))
+    if (!validation.valid) {
+      ElMessage.warning(`${file.name || '该文件'}：${validation.message}`)
+      continue
     }
+
     selectedImages.value.push({
-      id: `${file.name}-${file.size}-${Date.now()}-${Math.random()}`,
+      id: `${validation.identity}-${Date.now()}-${Math.random()}`,
       file,
       url: URL.createObjectURL(file)
     })
-  })
+  }
   if (selectedImages.value.length && (selectedImages.value.length < 3 || selectedImages.value.length > 4)) {
     ElMessage.info('建议单次上传同一患者全部阴道镜图像（3-4张）')
   }
@@ -206,16 +274,27 @@ function handleDrop(event) {
 }
 
 function removeImage(index) {
-  URL.revokeObjectURL(selectedImages.value[index].url)
-  selectedImages.value.splice(index, 1)
+  const [removed] = selectedImages.value.splice(index, 1)
+  if (removed) {
+    if (previewUrl.value === removed.url) {
+      previewVisible.value = false
+      previewUrl.value = ''
+    }
+    URL.revokeObjectURL(removed.url)
+  }
+  clearCurrentResult()
 }
 
 function clearImages() {
-  selectedImages.value.forEach((item) => URL.revokeObjectURL(item.url))
+  previewVisible.value = false
+  previewUrl.value = ''
+  revokeImageUrls(selectedImages.value)
   selectedImages.value = []
-  result.value = null
-  chart?.dispose()
-  chart = null
+  clearCurrentResult()
+}
+
+function revokeImageUrls(images) {
+  images.forEach((item) => URL.revokeObjectURL(item.url))
 }
 
 function openPreview(index) {
@@ -224,23 +303,30 @@ function openPreview(index) {
 }
 
 async function runDiagnosis() {
-  if (!selectedImages.value.length || isInferring.value) return
+  if (!canDiagnose.value) {
+    ElMessage.warning('请填写患者姓名和病历号，并上传 3-4 张有效图像后再开始诊断')
+    return
+  }
   isInferring.value = true
-  result.value = null
-
-  const formData = new FormData()
-  selectedImages.value.forEach((item) => formData.append('files', item.file, item.file.name))
+  clearCurrentResult()
 
   try {
-    const { data } = await axios.post('/api/predict', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 60000
+    const rawResult = await inferenceService.predict(selectedImages.value.map((item) => item.file))
+    const normalizedResult = normalizePrediction(rawResult, selectedImages.value.length)
+    const existingPatient = findPatient(patientForm.medicalNo)
+    const patient = props.savePatient({
+      id: existingPatient?.id,
+      name: patientForm.name.trim(),
+      age: patientForm.age,
+      medicalNo: patientForm.medicalNo.trim(),
+      examDate: patientForm.examDate || '',
+      hpvTct: patientForm.hpvTct.trim()
     })
-    result.value = normalizeResult(data)
+    const thumbnails = (await Promise.all(selectedImages.value.map((item) => compressThumbnail(item.file)))).filter(Boolean)
+    props.addRecord(createScreeningRecord(normalizedResult, patient, thumbnails))
+    result.value = normalizedResult
     await nextTick()
     renderChart()
-    const record = await buildRecord(result.value)
-    emit('diagnosed', record)
     ElMessage.success('AI筛查完成，记录已保存')
   } catch (error) {
     errorMessage.value = getErrorMessage(error)
@@ -250,24 +336,13 @@ async function runDiagnosis() {
   }
 }
 
-function normalizeResult(data) {
-  return {
-    prediction: Number(data.prediction ?? (data.prediction_label === 'Abnormal' ? 1 : 0)),
-    prediction_label: data.prediction_label || (data.prediction === 1 ? 'Abnormal' : 'Normal'),
-    normal_prob: Number(data.normal_prob ?? 0),
-    abnormal_prob: Number(data.abnormal_prob ?? 0),
-    inference_time: Number(data.inference_time ?? 0),
-    num_images: Number(data.num_images ?? selectedImages.value.length),
-    risk_level: data.risk_level || ''
-  }
-}
-
 function getErrorMessage(error) {
-  if (error.code === 'ECONNABORTED') return '请求超时，请检查后端推理服务或模型加载状态。'
-  if (error.response?.data?.detail) return String(error.response.data.detail)
-  if (error.response) return `后端异常：HTTP ${error.response.status}。`
-  if (error.message === 'Network Error') return '网络错误：无法连接到 FastAPI 后端服务。'
-  return error.message || '图片损坏、网络错误或后端异常导致推理失败。'
+  if (error.code === 'ECONNABORTED' || /timeout/i.test(error.message)) return '请求超时，请检查推理服务后重试。'
+  if (error.response?.data?.detail) return `服务返回错误：${String(error.response.data.detail)}`
+  if (error.response) return `服务响应异常（HTTP ${error.response.status}），请稍后重试。`
+  if (error.request || error.message === 'Network Error') return '网络连接失败，无法访问推理服务。'
+  if (/预测概率格式异常/.test(error.message)) return 'AI 返回结果格式异常，请重新提交或联系系统管理员。'
+  return error.message || '图像处理或推理失败，请检查图像后重试。'
 }
 
 function renderChart() {
@@ -284,8 +359,8 @@ function renderChart() {
         type: 'bar',
         barWidth: 64,
         data: [
-          { value: result.value.normal_prob * 100, itemStyle: { color: '#2d8cf0', borderRadius: [8, 8, 0, 0] } },
-          { value: result.value.abnormal_prob * 100, itemStyle: { color: '#f9735b', borderRadius: [8, 8, 0, 0] } }
+          { value: result.value.normalProb * 100, itemStyle: { color: '#2d8cf0', borderRadius: [8, 8, 0, 0] } },
+          { value: result.value.abnormalProb * 100, itemStyle: { color: '#f9735b', borderRadius: [8, 8, 0, 0] } }
         ],
         label: { show: true, position: 'top', formatter: ({ value }) => `${Number(value).toFixed(1)}%`, fontWeight: 700 }
       }
@@ -293,43 +368,50 @@ function renderChart() {
   })
 }
 
-function createThumbnail(file) {
+function compressThumbnail(file) {
   return new Promise((resolve) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => resolve('')
-    reader.readAsDataURL(file)
+    const url = URL.createObjectURL(file)
+    const image = new Image()
+    image.onload = () => {
+      try {
+        const maxDimension = 480
+        const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+        const context = canvas.getContext('2d')
+        if (!context) throw new Error('Canvas unavailable')
+        context.drawImage(image, 0, 0, canvas.width, canvas.height)
+        resolve(canvas.toDataURL('image/jpeg', 0.72))
+      } catch {
+        resolve('')
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+    }
+    image.onerror = () => {
+      URL.revokeObjectURL(url)
+      resolve('')
+    }
+    image.src = url
   })
-}
-
-async function buildRecord(data) {
-  const thumbnails = await Promise.all(selectedImages.value.map((item) => createThumbnail(item.file)))
-  return {
-    id: crypto.randomUUID?.() || String(Date.now()),
-    patient_name: '演示患者',
-    medical_no: `P${Date.now().toString().slice(-6)}`,
-    created_at: new Date().toLocaleString('zh-CN'),
-    prediction: data.prediction,
-    normal_prob: data.normal_prob,
-    abnormal_prob: data.abnormal_prob,
-    inference_time: data.inference_time,
-    image_count: data.num_images,
-    thumbnails
-  }
 }
 
 function exportTxt() {
   if (!result.value) return
   const text = [
     '阴道镜宫颈癌AI辅助筛查结果',
+    `患者姓名：${patientForm.name}`,
+    `病历号：${patientForm.medicalNo}`,
     `诊断结论：${diagnosisText.value}`,
-    `Normal概率：${toPercent(result.value.normal_prob)}`,
-    `Abnormal概率：${toPercent(result.value.abnormal_prob)}`,
-    `推理耗时：${formatSeconds(result.value.inference_time)}`,
-    `上传图片：${result.value.num_images}张`,
-    '说明：本结果仅供科研演示与教学参考。'
+    `Normal概率：${toPercent(result.value.normalProb)}`,
+    `Abnormal概率：${toPercent(result.value.abnormalProb)}`,
+    `推理耗时：${formatSeconds(result.value.inferenceTime)}`,
+    `上传图片：${result.value.imageCount}张`,
+    `检查时间：${patientForm.examDate || '未填写'}`,
+    '说明：本结果仅供科研演示与教学参考，不可替代专业医师诊断。'
   ].join('\n')
-  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+  const blob = new Blob([`\uFEFF${text}`], { type: 'text/plain;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -378,6 +460,10 @@ function formatSeconds(value) {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin-top: 14px;
+}
+
+.patient-form .el-input-number {
+  width: 100%;
 }
 
 .screening-grid {
@@ -471,6 +557,37 @@ function formatSeconds(value) {
   padding: 0;
   background: transparent;
   cursor: zoom-in;
+}
+
+.film-card.empty {
+  min-height: 132px;
+  border-style: dashed;
+}
+
+.film-card .empty-slot {
+  width: 100%;
+  min-height: 132px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: #79c3ec;
+  cursor: pointer;
+}
+
+.film-card .empty-slot .el-icon {
+  font-size: 22px;
+}
+
+.film-card .empty-slot span {
+  position: static;
+  width: auto;
+  height: auto;
+  background: transparent;
+  color: #a9bfd1;
+  font-size: 12px;
 }
 
 .film-card img {

@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import { createScreeningRecord } from './recordFactory'
+
+describe('createScreeningRecord', () => {
+  it('creates a diagnosis-time patient snapshot', () => {
+    const record = createScreeningRecord(
+      { prediction: 1, normalProb: 0.1, abnormalProb: 0.9, inferenceTime: 0.8, imageCount: 3 },
+      { id: 'p1', name: '张华', medicalNo: 'P001' },
+      ['thumb'],
+      '2026-07-17T08:00:00.000Z'
+    )
+
+    expect(record).toMatchObject({
+      patientId: 'p1',
+      patientName: '张华',
+      medicalNo: 'P001',
+      predictionLabel: 'Abnormal',
+      thumbnails: ['thumb']
+    })
+    expect(record.patientSnapshot).toEqual({ id: 'p1', name: '张华', medicalNo: 'P001' })
+  })
+
+  it('labels a normal diagnosis', () => {
+    const record = createScreeningRecord({ prediction: 0 }, { name: '李敏', medicalNo: 'P002' }, [])
+
+    expect(record.predictionLabel).toBe('Normal')
+    expect(record.prediction).toBe(0)
+  })
+
+  it('clones thumbnail arrays', () => {
+    const thumbnails = ['first']
+    const record = createScreeningRecord({}, {}, thumbnails)
+    thumbnails.push('second')
+
+    expect(record.thumbnails).toEqual(['first'])
+  })
+
+  it('uses the supplied diagnosis timestamp', () => {
+    const record = createScreeningRecord({}, {}, [], '2026-07-17T08:00:00.000Z')
+
+    expect(record.createdAt).toBe('2026-07-17T08:00:00.000Z')
+  })
+
+  it('supports patients without an assigned id', () => {
+    const record = createScreeningRecord({}, { name: '未建档患者', medicalNo: 'P003' }, [])
+
+    expect(record.patientId).toBeNull()
+  })
+})
