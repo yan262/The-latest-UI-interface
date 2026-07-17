@@ -85,6 +85,28 @@ describe('LoginView', () => {
     ]])
   })
 
+  it('clears a stale credential error when the username is corrected', async () => {
+    const frames = controlAnimationFrames()
+    const wrapper = mountLoginView()
+    await fillValidForm(wrapper, 'unknown')
+
+    await submitForm(wrapper)
+
+    expect(wrapper.emitted('login')).toBeUndefined()
+    expect(wrapper.vm.$.setupState.validationErrors.password).toBe('账号或密码错误')
+
+    await wrapper.find('input[autocomplete="username"]').setValue('doctor')
+    expect(wrapper.vm.$.setupState.validationErrors.password).toBeUndefined()
+    await submitForm(wrapper)
+    expect(frames.pending).toBe(1)
+    frames.flush()
+    await flushPromises()
+
+    expect(wrapper.emitted('login')).toEqual([[
+      { username: 'doctor', role: 'doctor', remember: false }
+    ]])
+  })
+
   it('renders loading for a frame before emitting a valid login', async () => {
     const frames = controlAnimationFrames()
     const wrapper = mountLoginView()

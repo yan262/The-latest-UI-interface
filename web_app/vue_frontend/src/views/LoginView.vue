@@ -31,7 +31,7 @@
             </div>
           </el-form-item>
           <el-form-item label="登录角色" prop="role">
-            <el-radio-group v-model="form.role" @change="clearFieldError('role')">
+            <el-radio-group v-model="form.role" @change="clearIdentityErrors">
               <el-radio-button value="doctor">医护用户</el-radio-button>
               <el-radio-button value="admin">系统管理员</el-radio-button>
             </el-radio-group>
@@ -105,6 +105,7 @@ function clearFieldError(field) {
 
 function clearIdentityErrors() {
   clearFieldError('username')
+  clearFieldError('password')
   clearFieldError('role')
 }
 
