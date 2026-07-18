@@ -109,9 +109,12 @@ export function createAppStore(storage) {
   }
 
   function login(credentials = {}) {
+    const username = String(credentials.username ?? '').trim()
+    const user = users.value.find((row) => normalized(row.username) === normalized(username) && row.role === (credentials.role ?? 'doctor'))
     session.value = {
       authenticated: true,
-      username: String(credentials.username ?? '').trim(),
+      userId: user?.id ?? credentials.userId ?? '',
+      username,
       role: credentials.role ?? 'doctor',
       remember: Boolean(credentials.remember)
     }
@@ -123,7 +126,7 @@ export function createAppStore(storage) {
 
   function logout() {
     addLog({ module: 'session', action: 'logout', detail: 'User signed out' })
-    session.value = { authenticated: false, username: '', role: 'doctor', remember: false }
+    session.value = { authenticated: false, userId: '', username: '', role: 'doctor', remember: false }
     sessionRepository.clear()
     return clone(session.value)
   }

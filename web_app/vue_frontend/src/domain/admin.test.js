@@ -55,6 +55,18 @@ describe('administrator domain rules', () => {
     )).toMatchObject({ field: 'enabled' })
   })
 
+  it('rejects disabling the current administrator by stable session id after a rename', () => {
+    const renamedUsers = [
+      { id: 'admin', username: 'renamed-admin', displayName: 'System Admin', role: 'admin', department: 'Operations', enabled: true }
+    ]
+
+    expect(validateAdminUserSave(
+      { id: 'admin', username: 'renamed-admin', displayName: 'System Admin', role: 'admin', department: 'Operations', enabled: false },
+      renamedUsers,
+      { userId: 'admin', username: 'admin', role: 'admin' }
+    )).toMatchObject({ field: 'enabled' })
+  })
+
   it('validates model settings threshold boundaries inclusively', () => {
     expect(validateModelSettings({ modelName: 'Swin-T', version: 'v2', abnormalThreshold: 1.2 }).field).toBe('abnormalThreshold')
     expect(validateModelSettings({ modelName: 'Swin-T', version: 'v2', abnormalThreshold: 0.1 })).toMatchObject({ valid: true })

@@ -59,7 +59,9 @@ export function validateAdminUserSave(input = {}, users = [], session = {}) {
   if (!result.valid) return result
 
   const originalUser = users.find((user) => user.id === result.value.id) ?? result.value
-  const isCurrentAdmin = session.role === 'admin' && normalized(originalUser.username) === normalized(session.username)
+  const matchesSessionId = Boolean(session.userId && originalUser.id === session.userId)
+  const matchesSessionUsername = !session.userId && normalized(originalUser.username) === normalized(session.username)
+  const isCurrentAdmin = session.role === 'admin' && (matchesSessionId || matchesSessionUsername)
   if (isCurrentAdmin && result.value.enabled === false) {
     return {
       valid: false,

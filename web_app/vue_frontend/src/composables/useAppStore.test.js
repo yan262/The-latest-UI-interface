@@ -281,6 +281,7 @@ describe('createAppStore', () => {
 
     expect(store.session.value).toEqual({
       authenticated: true,
+      userId: 'user-doctor',
       username: 'doctor',
       role: 'doctor',
       remember: false
@@ -296,6 +297,7 @@ describe('createAppStore', () => {
 
     expect(JSON.parse(storage.getItem('colposcreen:session'))).toEqual([{
       authenticated: true,
+      userId: 'user-admin',
       username: 'admin',
       role: 'admin',
       remember: true

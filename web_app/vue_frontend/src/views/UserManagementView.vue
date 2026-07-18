@@ -37,7 +37,11 @@ function roleLabel(role) { return role === 'admin' ? '管理员' : '医生' }
 function openCreate() { editingUser.value = null; formVisible.value = true }
 function openEdit(user) { editingUser.value = user; formVisible.value = true }
 function handleSaved(user) { editingUser.value = user }
-function currentAdmin(user) { return props.session.role === 'admin' && String(user.username).trim().toLocaleLowerCase() === String(props.session.username).trim().toLocaleLowerCase() }
+function currentAdmin(user) {
+  const matchesSessionId = Boolean(props.session.userId && user.id === props.session.userId)
+  const matchesSessionUsername = !props.session.userId && String(user.username).trim().toLocaleLowerCase() === String(props.session.username).trim().toLocaleLowerCase()
+  return props.session.role === 'admin' && (matchesSessionId || matchesSessionUsername)
+}
 async function confirmToggle(user) {
   const enabled = !user.enabled
   if (!enabled && currentAdmin(user)) { ElMessage.warning('不能停用当前已登录的管理员账号，请使用其他管理员账号执行此操作'); return }
