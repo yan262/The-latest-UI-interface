@@ -1,0 +1,45 @@
+from database import connect_database, initialize_database
+from security import verify_password
+from users_repository import UserRepository
+
+
+def test_initialize_database_seeds_default_users(tmp_path):
+    database_path = tmp_path / "colposcreen-test.db"
+
+    initialize_database(str(database_path))
+
+    with connect_database(str(database_path)) as connection:
+        repository = UserRepository(connection)
+        admin = repository.find_by_username_and_role("admin", "admin")
+        doctor = repository.find_by_username_and_role("doctor", "doctor")
+
+    assert admin["id"] == "user-admin"
+    assert admin["password_hash"] != "123456"
+    assert verify_password("123456", admin["password_hash"]) is True
+    assert doctor["id"] == "user-doctor"
+    assert doctor["enabled"] is True
+
+
+def test_initialize_database_does_not_duplicate_seed_users(tmp_path):
+    database_path = tmp_path / "colposcreen-test.db"
+
+    initialize_database(str(database_path))
+    initialize_database(str(database_path))
+
+    with connect_database(str(database_path)) as connection:
+        count = connection.execute("select count(*) from users").fetchone()[0]
+
+    assert count == 2
+
+
+def test_repository_can_disable_and_find_user(tmp_path):
+    database_path = tmp_path / "colposcreen-test.db"
+    initialize_database(str(database_path))
+
+    with connect_database(str(database_path)) as connection:
+        repository = UserRepository(connection)
+        disabled = repository.set_enabled("user-doctor", False)
+        found = repository.find_by_id("user-doctor")
+
+    assert disabled["enabled"] is False
+    assert found["enabled"] is False
