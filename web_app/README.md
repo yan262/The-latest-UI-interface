@@ -100,7 +100,7 @@ $env:COLPOSCREEN_DATABASE_PATH="E:\My_dataset\cervical_screening_project\web_app
 ### 终端 2：启动 Vue3 前端页面
 
 ```powershell
-cd E:\My_dataset\cervical_screening_project\.worktrees\frontend-logic-optimization\web_app\vue_frontend
+cd E:\My_dataset\cervical_screening_project\web_app\vue_frontend
 npm install
 npm run dev
 ```

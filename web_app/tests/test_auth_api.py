@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -29,6 +30,11 @@ def login(client, username="admin", password="123456", role="admin"):
 
 
 def test_importing_backend_server_does_not_import_torch():
+    dependency_path = str(WEB_APP_DIR / ".pytest-deps")
+    python_path_parts = [dependency_path, str(WEB_APP_DIR)]
+    if os.environ.get("PYTHONPATH"):
+        python_path_parts.append(os.environ["PYTHONPATH"])
+
     script = """
 import builtins
 
@@ -48,6 +54,7 @@ import backend_server
             script,
         ],
         cwd=WEB_APP_DIR,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(python_path_parts)},
         capture_output=True,
         text=True,
     )

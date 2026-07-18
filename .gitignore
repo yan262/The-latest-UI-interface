@@ -12,6 +12,7 @@ build/
 venv/
 .venv/
 env/
+web_app/.pytest-deps/
 
 # IDE
 .vscode/
