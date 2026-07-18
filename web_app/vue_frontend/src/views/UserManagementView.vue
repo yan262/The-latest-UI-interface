@@ -11,7 +11,7 @@
       </template>
       <el-empty v-else :image-size="88" description="暂无用户"><el-button type="primary" @click="openCreate">创建首个用户</el-button></el-empty>
     </section>
-    <UserFormDialog v-model="formVisible" :user="editingUser" :users="users" :save-user="saveUser" @saved="handleSaved" />
+    <UserFormDialog v-model="formVisible" :user="editingUser" :users="users" :session="session" :save-user="saveUser" @saved="handleSaved" />
   </div>
 </template>
 

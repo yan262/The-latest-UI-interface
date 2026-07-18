@@ -22,12 +22,13 @@
 <script setup>
 import { reactive, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { validateUser } from '../domain/admin'
+import { validateAdminUserSave } from '../domain/admin'
 
 const props = defineProps({
   modelValue: Boolean,
   user: { type: Object, default: null },
   users: { type: Array, default: () => [] },
+  session: { type: Object, default: () => ({}) },
   saveUser: { type: Function, required: true }
 })
 const emit = defineEmits(['update:modelValue', 'saved'])
@@ -52,7 +53,7 @@ function errorFor(field) {
 }
 
 function submit() {
-  const result = validateUser(form, props.users)
+  const result = validateAdminUserSave(form, props.users, props.session)
   Object.keys(errors).forEach((key) => delete errors[key])
   if (!result.valid) {
     errors[result.field] = result.message

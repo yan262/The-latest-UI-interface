@@ -3,6 +3,7 @@ import {
   deriveAdminStatistics,
   filterAuditLogs,
   filterUsers,
+  validateAdminUserSave,
   validateModelSettings,
   validateUser
 } from './admin'
@@ -38,10 +39,22 @@ describe('administrator domain rules', () => {
     expect(validateUser({ id: 'admin', username: ' admin ', displayName: 'System Admin', role: 'admin', department: 'Operations', enabled: true }, users)).toEqual({ valid: true, value: expect.objectContaining({ username: 'admin' }) })
   })
 
+  it('rejects saving the current administrator as disabled', () => {
+    expect(validateAdminUserSave(
+      { id: 'admin', username: 'Admin', displayName: 'System Admin', role: 'admin', department: 'Operations', enabled: false },
+      users,
+      { username: 'admin', role: 'admin' }
+    )).toMatchObject({ field: 'enabled' })
+  })
+
   it('validates model settings threshold boundaries inclusively', () => {
     expect(validateModelSettings({ modelName: 'Swin-T', version: 'v2', abnormalThreshold: 1.2 }).field).toBe('abnormalThreshold')
     expect(validateModelSettings({ modelName: 'Swin-T', version: 'v2', abnormalThreshold: 0.1 })).toMatchObject({ valid: true })
     expect(validateModelSettings({ modelName: 'Swin-T', version: 'v2', abnormalThreshold: 0.9 })).toMatchObject({ valid: true })
+  })
+
+  it('rejects model settings when minimum images exceed maximum images', () => {
+    expect(validateModelSettings({ modelName: 'Swin-T', version: 'v2', abnormalThreshold: 0.5, minimumImages: 4, maximumImages: 3 })).toMatchObject({ field: 'maximumImages' })
   })
 
   it('requires a model name and version', () => {

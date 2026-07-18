@@ -54,18 +54,42 @@ export function validateUser(input = {}, users = []) {
   return { valid: true, value }
 }
 
+export function validateAdminUserSave(input = {}, users = [], session = {}) {
+  const result = validateUser(input, users)
+  if (!result.valid) return result
+
+  const isCurrentAdmin = session.role === 'admin' && normalized(result.value.username) === normalized(session.username)
+  if (isCurrentAdmin && result.value.enabled === false) {
+    return {
+      valid: false,
+      field: 'enabled',
+      message: '不能停用当前已登录的管理员账号，请使用其他管理员账号执行此操作'
+    }
+  }
+
+  return result
+}
+
 export function validateModelSettings(input = {}) {
   const value = {
     ...input,
     modelName: String(input.modelName ?? '').trim(),
     version: String(input.version ?? '').trim(),
-    abnormalThreshold: Number(input.abnormalThreshold)
+    abnormalThreshold: Number(input.abnormalThreshold),
+    minimumImages: Number(input.minimumImages ?? 3),
+    maximumImages: Number(input.maximumImages ?? 4)
   }
 
   if (!value.modelName) return { valid: false, field: 'modelName', message: '请输入模型名称' }
   if (!value.version) return { valid: false, field: 'version', message: '请输入模型版本' }
   if (!Number.isFinite(value.abnormalThreshold) || value.abnormalThreshold < 0.1 || value.abnormalThreshold > 0.9) {
     return { valid: false, field: 'abnormalThreshold', message: '异常阈值需在 0.1 至 0.9 之间' }
+  }
+  if (![3, 4].includes(value.minimumImages)) {
+    return { valid: false, field: 'minimumImages', message: '最少图像数只能为 3 或 4' }
+  }
+  if (![3, 4].includes(value.maximumImages) || value.maximumImages < value.minimumImages) {
+    return { valid: false, field: 'maximumImages', message: '最多图像数需为 3-4，且不能小于最少图像数' }
   }
 
   return { valid: true, value }
