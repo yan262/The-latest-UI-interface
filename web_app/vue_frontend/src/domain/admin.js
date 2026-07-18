@@ -58,7 +58,8 @@ export function validateAdminUserSave(input = {}, users = [], session = {}) {
   const result = validateUser(input, users)
   if (!result.valid) return result
 
-  const isCurrentAdmin = session.role === 'admin' && normalized(result.value.username) === normalized(session.username)
+  const originalUser = users.find((user) => user.id === result.value.id) ?? result.value
+  const isCurrentAdmin = session.role === 'admin' && normalized(originalUser.username) === normalized(session.username)
   if (isCurrentAdmin && result.value.enabled === false) {
     return {
       valid: false,
@@ -117,7 +118,7 @@ export function filterAuditLogs(logs = [], filters = {}) {
   })
 }
 
-export function deriveAdminStatistics(records = [], users = [], patients = [], logs = [], modelSettings = null) {
+export function deriveAdminStatistics(records = [], users = [], patients = [], logs = [], modelSettings = null, modelHealth = null) {
   const safeRecords = Array.isArray(records) ? records : []
   const safeUsers = Array.isArray(users) ? users : []
   const safePatients = Array.isArray(patients) ? patients : []
@@ -132,7 +133,7 @@ export function deriveAdminStatistics(records = [], users = [], patients = [], l
     enabledUsers,
     abnormalRate: totalScreenings === 0 ? 0 : (safeRecords.filter(isAbnormal).length / totalScreenings) * 100,
     pendingPatients: safePatients.filter((patient) => patient.followUpStatus === 'pending').length,
-    modelAvailable: Boolean(modelSettings?.modelName && modelSettings?.version),
+    modelAvailable: Boolean(modelSettings?.modelName && modelSettings?.version && modelHealth?.status === 'ok'),
     recentActivity: [...safeLogs].sort((first, second) => new Date(second?.timestamp || 0) - new Date(first?.timestamp || 0)).slice(0, 5),
     roleDistribution: {
       admin: safeUsers.filter((user) => user.role === 'admin').length,

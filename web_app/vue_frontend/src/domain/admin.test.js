@@ -47,6 +47,14 @@ describe('administrator domain rules', () => {
     )).toMatchObject({ field: 'enabled' })
   })
 
+  it('rejects disabling the current administrator even when their username is edited', () => {
+    expect(validateAdminUserSave(
+      { id: 'admin', username: 'renamed-admin', displayName: 'System Admin', role: 'admin', department: 'Operations', enabled: false },
+      users,
+      { username: 'admin', role: 'admin' }
+    )).toMatchObject({ field: 'enabled' })
+  })
+
   it('validates model settings threshold boundaries inclusively', () => {
     expect(validateModelSettings({ modelName: 'Swin-T', version: 'v2', abnormalThreshold: 1.2 }).field).toBe('abnormalThreshold')
     expect(validateModelSettings({ modelName: 'Swin-T', version: 'v2', abnormalThreshold: 0.1 })).toMatchObject({ valid: true })
@@ -85,5 +93,10 @@ describe('administrator domain rules', () => {
       recentActivity: [],
       roleDistribution: { admin: 0, doctor: 0 }
     })
+  })
+
+  it('derives dashboard model availability from actual health status', () => {
+    expect(deriveAdminStatistics([], [], [], [], { modelName: 'Swin-T', version: 'v2' }, null).modelAvailable).toBe(false)
+    expect(deriveAdminStatistics([], [], [], [], { modelName: 'Swin-T', version: 'v2' }, { status: 'ok' }).modelAvailable).toBe(true)
   })
 })

@@ -66,6 +66,7 @@
             :patients="store.patients"
             :logs="store.logs"
             :model-settings="store.modelSettings"
+            :model-health="modelInfo"
           />
           <UserManagementView
             v-else-if="activePage === 'admin-user'"

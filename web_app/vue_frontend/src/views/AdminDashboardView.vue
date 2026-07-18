@@ -19,10 +19,10 @@
 import { computed, ref, watch } from 'vue'
 import LogDetailDrawer from '../components/LogDetailDrawer.vue'
 import { deriveAdminStatistics } from '../domain/admin'
-const props = defineProps({ records: { type: Array, default: () => [] }, users: { type: Array, default: () => [] }, patients: { type: Array, default: () => [] }, logs: { type: Array, default: () => [] }, modelSettings: { type: Object, default: null } })
+const props = defineProps({ records: { type: Array, default: () => [] }, users: { type: Array, default: () => [] }, patients: { type: Array, default: () => [] }, logs: { type: Array, default: () => [] }, modelSettings: { type: Object, default: null }, modelHealth: { type: Object, default: null } })
 const selectedLog = ref(null)
 const drawerVisible = ref(false)
-const stats = computed(() => deriveAdminStatistics(props.records, props.users, props.patients, props.logs, props.modelSettings))
+const stats = computed(() => deriveAdminStatistics(props.records, props.users, props.patients, props.logs, props.modelSettings, props.modelHealth))
 watch(selectedLog, (log) => { drawerVisible.value = Boolean(log) })
 function formatDate(value) { const date = new Date(value); return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) }
 </script>
