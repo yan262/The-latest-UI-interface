@@ -48,36 +48,68 @@ web_app/
 
 ---
 
-## 🚀 快速启动（3 步）
+## 🚀 快速启动（两个终端）
 
-### 1. 安装 Python 依赖
+前端页面和推理模型后端需要分别运行：一个终端负责 FastAPI + PyTorch 模型，一个终端负责 Vue3 前端页面。
 
-```bash
-cd web_app
+### 终端 1：启动推理模型后端
+
+```powershell
+cd E:\My_dataset\cervical_screening_project\web_app
+conda activate 你的pytorch环境名
 pip install -r requirements.txt
+python backend_server.py
 ```
 
 > 注意：ML 依赖 (torch, torchvision, pillow, numpy, sklearn) 需已在 conda 环境中安装。
 
-### 2. 启动推理服务
-
-```bash
-python backend_server.py
-```
-
-服务启动时会自动加载 `E:\My_dataset\cervical_screening_project\output\checkpoints\best_model.pth` 权重。
+服务启动时会自动从 `E:\My_dataset\cervical_screening_project\output\checkpoints` 加载最新可用的 `.pth` 权重。
 
 服务启动在 `http://localhost:8000`：
-- 前端页面：`http://localhost:8000`
 - API 文档（Swagger）：`http://localhost:8000/docs`
 - 健康检查：`http://localhost:8000/api/health`
 - 模型信息：`http://localhost:8000/api/model_info`
 
-### 3. 打开浏览器访问
+### 后端数据库与登录账号
 
+后端启动时会自动创建 SQLite 数据库：
+
+```powershell
+E:\My_dataset\cervical_screening_project\web_app\colposcreen.db
 ```
-http://localhost:8000
+
+首次启动会初始化两个账号：
+
+| 角色 | 用户名 | 初始密码 |
+|------|--------|----------|
+| 系统管理员 | admin | 123456 |
+| 医护用户 | doctor | 123456 |
+
+认证接口：
+
+- `POST /api/auth/login`
+- `GET /api/auth/me`
+
+生产部署前建议设置环境变量：
+
+```powershell
+$env:COLPOSCREEN_SECRET_KEY="请替换为随机长密钥"
+$env:COLPOSCREEN_DATABASE_PATH="E:\My_dataset\cervical_screening_project\web_app\colposcreen.db"
 ```
+
+### 终端 2：启动 Vue3 前端页面
+
+```powershell
+cd E:\My_dataset\cervical_screening_project\.worktrees\frontend-logic-optimization\web_app\vue_frontend
+npm install
+npm run dev
+```
+
+前端默认运行在 `http://127.0.0.1:5173/`。如果端口被占用，Vite 可能自动切到 `5174`，请以终端输出的地址为准。
+
+简单记法：
+- `8000` = FastAPI 推理模型后端
+- `5173/5174` = Vue3 前端页面
 
 ---
 
