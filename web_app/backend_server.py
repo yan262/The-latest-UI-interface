@@ -36,15 +36,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-import config
 from app_config import get_settings
 from auth_routes import auth_router
 from database import initialize_database
 
-try:
-    import torch
-except ModuleNotFoundError:
-    torch = None
 
 
 # ============================================================================
@@ -79,13 +74,23 @@ class PredictionResponse(BaseModel):
 # ============================================================================
 # 全局：加载模型（启动时执行一次）
 # ============================================================================
-DEVICE = torch.device("cuda:0" if torch.cuda.is_available() else "cpu") if torch is not None else "unavailable"
+DEVICE = None
 MODEL = None
 
 # 模型元数据缓存（启动时填充）
 MODEL_META = {}
 
 CHECKPOINT_DIR = os.path.join(PROJECT_ROOT, "output", "checkpoints")
+
+
+def _load_ml_runtime():
+    """Import and configure ML dependencies only when inference is requested."""
+    import torch
+    import config
+    from model import build_model
+
+    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+    return torch, config, build_model, device
 
 
 def _parse_checkpoint_timestamp(filename: str):
@@ -165,12 +170,9 @@ def load_model(checkpoint_path: str = None):
       Fold 4: 0.9028 | Fold 5: 0.7969
       平均:    0.8638 ± 0.0522
     """
-    global MODEL, MODEL_META
+    global DEVICE, MODEL, MODEL_META
 
-    if torch is None:
-        raise RuntimeError("PyTorch is required to load the inference model")
-
-    from model import build_model
+    torch, config, build_model, DEVICE = _load_ml_runtime()
 
     # 自动检测最新 checkpoint
     if checkpoint_path is None:
@@ -392,7 +394,7 @@ async def health_check():
         "status":   "ok",
         "service":  "CervicalScreeningAI",
         "version":  "1.0.0",
-        "device":   str(DEVICE),
+        "device":   str(DEVICE) if DEVICE is not None else "not_loaded",
         "model":    "Swin-T + Attention Fusion",
     }
 
@@ -425,15 +427,14 @@ def create_app(database_path: str | None = None, load_static: bool = True) -> Fa
     settings = get_settings()
     app_instance = FastAPI(
         title="宫颈癌阴道镜AI筛查推理服务",
-        description=f"""
+        description="""
 ## Swin-Transformer 多图融合患者级二分类模型
 
-- **模型**: Swin-T ({config.SWIN_VARIANT}) + Attention-based Multi-Instance Fusion
+- **模型**: Swin-T + Attention-based Multi-Instance Fusion
 - **任务**: Normal(正常) / Abnormal(异常, 含LSIL/HSIL/Cancer)
 - **数据集**: IARCImageBankColpo 国际癌症研究机构阴道镜图像库
 - **输入**: 单患者 3~4 张阴道镜图像
 - **输出**: 二分类标签 + 两类预测概率 + 推理耗时 + 注意力权重
-- **推理设备**: {DEVICE}
         """,
         version="1.0.0",
     )

@@ -1,3 +1,7 @@
+import subprocess
+import sys
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from backend_server import create_app
@@ -5,11 +9,16 @@ from database import connect_database, initialize_database
 from users_repository import UserRepository
 
 
-def make_client(tmp_path):
-    database_path = tmp_path / "auth-test.db"
-    initialize_database(str(database_path))
-    app = create_app(database_path=str(database_path), load_static=False)
-    return TestClient(app), database_path
+DATABASE_PATH = ":memory:"
+WEB_APP_DIR = Path(__file__).resolve().parents[1]
+
+
+def make_client():
+    initialize_database(DATABASE_PATH)
+    with connect_database(DATABASE_PATH) as connection:
+        UserRepository(connection).set_enabled("user-doctor", True)
+    app = create_app(database_path=DATABASE_PATH, load_static=False)
+    return TestClient(app)
 
 
 def login(client, username="admin", password="123456", role="admin"):
@@ -19,8 +28,43 @@ def login(client, username="admin", password="123456", role="admin"):
     )
 
 
-def test_login_accepts_seeded_admin_and_me_returns_user(tmp_path):
-    client, _ = make_client(tmp_path)
+def test_importing_backend_server_does_not_import_torch():
+    script = """
+import builtins
+
+real_import = builtins.__import__
+def guarded_import(name, *args, **kwargs):
+    if name == "torch":
+        raise AssertionError("backend_server imported torch")
+    return real_import(name, *args, **kwargs)
+
+builtins.__import__ = guarded_import
+import backend_server
+"""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            script,
+        ],
+        cwd=WEB_APP_DIR,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_create_app_registers_inference_routes_without_loading_ml_runtime():
+    app = create_app(database_path=DATABASE_PATH, load_static=False)
+    routes = {route.path for route in app.routes if hasattr(route, "path")}
+
+    assert {"/api/predict", "/api/health", "/api/model_info"} <= routes
+    assert "torch" not in sys.modules
+
+
+def test_login_accepts_seeded_admin_and_me_returns_user():
+    client = make_client()
 
     response = login(client)
 
@@ -43,8 +87,8 @@ def test_login_accepts_seeded_admin_and_me_returns_user(tmp_path):
     assert me.json()["username"] == "admin"
 
 
-def test_login_rejects_wrong_password_and_role(tmp_path):
-    client, _ = make_client(tmp_path)
+def test_login_rejects_wrong_password_and_role():
+    client = make_client()
 
     wrong_password = login(client, password="wrong")
     wrong_role = login(client, username="admin", password="123456", role="doctor")
@@ -53,11 +97,11 @@ def test_login_rejects_wrong_password_and_role(tmp_path):
     assert wrong_role.status_code == 401
 
 
-def test_disabled_user_cannot_login_or_use_existing_token(tmp_path):
-    client, database_path = make_client(tmp_path)
+def test_disabled_user_cannot_login_or_use_existing_token():
+    client = make_client()
     token = login(client, username="doctor", role="doctor").json()["access_token"]
 
-    with connect_database(str(database_path)) as connection:
+    with connect_database(DATABASE_PATH) as connection:
         UserRepository(connection).set_enabled("user-doctor", False)
 
     disabled_login = login(client, username="doctor", role="doctor")
@@ -67,8 +111,8 @@ def test_disabled_user_cannot_login_or_use_existing_token(tmp_path):
     assert me.status_code == 403
 
 
-def test_admin_dependency_rejects_doctor(tmp_path):
-    client, _ = make_client(tmp_path)
+def test_admin_dependency_rejects_doctor():
+    client = make_client()
     token = login(client, username="doctor", role="doctor").json()["access_token"]
 
     response = client.get("/api/auth/admin-check", headers={"Authorization": f"Bearer {token}"})
