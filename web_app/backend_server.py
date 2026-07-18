@@ -31,15 +31,20 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-import torch
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import config
-from model import build_model
-from inference import predict_single_patient
+from app_config import get_settings
+from auth_routes import auth_router
+from database import initialize_database
+
+try:
+    import torch
+except ModuleNotFoundError:
+    torch = None
 
 
 # ============================================================================
@@ -74,7 +79,7 @@ class PredictionResponse(BaseModel):
 # ============================================================================
 # 全局：加载模型（启动时执行一次）
 # ============================================================================
-DEVICE = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+DEVICE = torch.device("cuda:0" if torch.cuda.is_available() else "cpu") if torch is not None else "unavailable"
 MODEL = None
 
 # 模型元数据缓存（启动时填充）
@@ -161,6 +166,11 @@ def load_model(checkpoint_path: str = None):
       平均:    0.8638 ± 0.0522
     """
     global MODEL, MODEL_META
+
+    if torch is None:
+        raise RuntimeError("PyTorch is required to load the inference model")
+
+    from model import build_model
 
     # 自动检测最新 checkpoint
     if checkpoint_path is None:
@@ -250,6 +260,8 @@ def run_inference(image_bytes_list: list[bytes]) -> dict:
     if MODEL is None:
         raise RuntimeError("模型尚未加载，请先调用 load_model()")
 
+    from inference import predict_single_patient
+
     # ---- Step 1: 将 bytes 写入临时目录 ----
     tmp_dir = tempfile.mkdtemp(prefix="cervical_inference_")
     image_paths = []
@@ -301,37 +313,8 @@ def run_inference(image_bytes_list: list[bytes]) -> dict:
 
 
 # ============================================================================
-# FastAPI 应用实例
-# ============================================================================
-app = FastAPI(
-    title="宫颈癌阴道镜AI筛查推理服务",
-    description=f"""
-## Swin-Transformer 多图融合患者级二分类模型
-
-- **模型**: Swin-T ({config.SWIN_VARIANT}) + Attention-based Multi-Instance Fusion
-- **任务**: Normal(正常) / Abnormal(异常, 含LSIL/HSIL/Cancer)
-- **数据集**: IARCImageBankColpo 国际癌症研究机构阴道镜图像库
-- **输入**: 单患者 3~4 张阴道镜图像
-- **输出**: 二分类标签 + 两类预测概率 + 推理耗时 + 注意力权重
-- **推理设备**: {DEVICE}
-    """,
-    version="1.0.0",
-)
-
-# ---- CORS 中间件：允许前端跨域访问（开发环境） ----
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
-# ============================================================================
 # API 路由
 # ============================================================================
-@app.post("/api/predict", response_model=PredictionResponse)
 async def predict(files: list[UploadFile] = File(..., description="患者多张阴道镜图像（3~4张）")):
     """
     ## 患者级阴道镜AI筛查推理
@@ -403,7 +386,6 @@ async def predict(files: list[UploadFile] = File(..., description="患者多张�
     return result
 
 
-@app.get("/api/health")
 async def health_check():
     """健康检查端点"""
     return {
@@ -415,7 +397,6 @@ async def health_check():
     }
 
 
-@app.get("/api/model_info")
 async def model_info():
     """
     模型信息端点 — 返回当前加载模型的完整元数据。
@@ -434,12 +415,51 @@ async def model_info():
     }
 
 
-# ============================================================================
-# 静态文件服务（直接访问 index.html）
-# ============================================================================
-FRONTEND_DIR = Path(__file__).parent
-if FRONTEND_DIR.exists():
-    app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="static")
+def register_inference_routes(app_instance: FastAPI) -> None:
+    app_instance.post("/api/predict", response_model=PredictionResponse)(predict)
+    app_instance.get("/api/health")(health_check)
+    app_instance.get("/api/model_info")(model_info)
+
+
+def create_app(database_path: str | None = None, load_static: bool = True) -> FastAPI:
+    settings = get_settings()
+    app_instance = FastAPI(
+        title="宫颈癌阴道镜AI筛查推理服务",
+        description=f"""
+## Swin-Transformer 多图融合患者级二分类模型
+
+- **模型**: Swin-T ({config.SWIN_VARIANT}) + Attention-based Multi-Instance Fusion
+- **任务**: Normal(正常) / Abnormal(异常, 含LSIL/HSIL/Cancer)
+- **数据集**: IARCImageBankColpo 国际癌症研究机构阴道镜图像库
+- **输入**: 单患者 3~4 张阴道镜图像
+- **输出**: 二分类标签 + 两类预测概率 + 推理耗时 + 注意力权重
+- **推理设备**: {DEVICE}
+        """,
+        version="1.0.0",
+    )
+    app_instance.state.database_path = database_path or settings.database_path
+    app_instance.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins) or ["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app_instance.include_router(auth_router)
+    register_inference_routes(app_instance)
+    if load_static:
+        frontend_dir = Path(__file__).parent
+        if frontend_dir.exists():
+            app_instance.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="static")
+    return app_instance
+
+
+app = create_app()
+
+
+@app.on_event("startup")
+def startup_database() -> None:
+    initialize_database(app.state.database_path)
 
 
 # ============================================================================
