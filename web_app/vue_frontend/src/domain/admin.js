@@ -1,0 +1,118 @@
+function normalized(value) {
+  return String(value ?? '').trim().toLocaleLowerCase()
+}
+
+function dateBoundary(value, endOfDay = false) {
+  if (typeof value !== 'string') return null
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return null
+
+  const [, year, month, day] = match
+  const boundary = new Date(Number(year), Number(month) - 1, Number(day))
+  if (Number.isNaN(boundary.getTime())) return null
+  if (endOfDay) boundary.setHours(23, 59, 59, 999)
+  return boundary
+}
+
+function matchesDates(value, dates) {
+  if (!Array.isArray(dates) || dates.length !== 2 || (!dates[0] && !dates[1])) return true
+  const timestamp = new Date(value)
+  if (Number.isNaN(timestamp.getTime())) return false
+
+  const start = dateBoundary(dates[0])
+  const end = dateBoundary(dates[1], true)
+  return (!start || timestamp >= start) && (!end || timestamp <= end)
+}
+
+function isAbnormal(record) {
+  return Number(record?.prediction) === 1 || normalized(record?.predictionLabel) === 'abnormal'
+}
+
+function toBooleanStatus(value) {
+  if (value === 'enabled') return true
+  if (value === 'disabled') return false
+  return null
+}
+
+export function validateUser(input = {}, users = []) {
+  const value = {
+    ...input,
+    username: String(input.username ?? '').trim(),
+    displayName: String(input.displayName ?? '').trim(),
+    department: String(input.department ?? '').trim()
+  }
+
+  if (!value.username) return { valid: false, field: 'username', message: '请输入用户名' }
+  if (users.some((user) => user.id !== value.id && normalized(user.username) === normalized(value.username))) {
+    return { valid: false, field: 'username', message: '用户名已存在' }
+  }
+  if (!value.displayName) return { valid: false, field: 'displayName', message: '请输入显示名称' }
+  if (!['doctor', 'admin'].includes(value.role)) return { valid: false, field: 'role', message: '请选择医生或管理员角色' }
+  if (!value.department) return { valid: false, field: 'department', message: '请输入所属科室' }
+  if (typeof value.enabled !== 'boolean') return { valid: false, field: 'enabled', message: '请选择启用状态' }
+
+  return { valid: true, value }
+}
+
+export function validateModelSettings(input = {}) {
+  const value = {
+    ...input,
+    modelName: String(input.modelName ?? '').trim(),
+    version: String(input.version ?? '').trim(),
+    abnormalThreshold: Number(input.abnormalThreshold)
+  }
+
+  if (!value.modelName) return { valid: false, field: 'modelName', message: '请输入模型名称' }
+  if (!value.version) return { valid: false, field: 'version', message: '请输入模型版本' }
+  if (!Number.isFinite(value.abnormalThreshold) || value.abnormalThreshold < 0.1 || value.abnormalThreshold > 0.9) {
+    return { valid: false, field: 'abnormalThreshold', message: '异常阈值需在 0.1 至 0.9 之间' }
+  }
+
+  return { valid: true, value }
+}
+
+export function filterUsers(users = [], filters = {}) {
+  const keyword = normalized(filters.keyword)
+  const role = filters.role ?? 'all'
+  const enabled = toBooleanStatus(filters.enabled)
+
+  return users.filter((user) => {
+    const matchesKeyword = !keyword || [user.username, user.displayName, user.department].some((value) => normalized(value).includes(keyword))
+    return matchesKeyword && (role === 'all' || user.role === role) && (enabled === null || user.enabled === enabled)
+  })
+}
+
+export function filterAuditLogs(logs = [], filters = {}) {
+  const keyword = normalized(filters.keyword)
+  const module = filters.module ?? 'all'
+  const status = filters.status ?? 'all'
+
+  return logs.filter((log) => {
+    const matchesKeyword = !keyword || [log.username, log.module, log.action, log.detail].some((value) => normalized(value).includes(keyword))
+    return matchesKeyword && (module === 'all' || log.module === module) && (status === 'all' || log.status === status) && matchesDates(log.timestamp, filters.dates)
+  })
+}
+
+export function deriveAdminStatistics(records = [], users = [], patients = [], logs = [], modelSettings = null) {
+  const safeRecords = Array.isArray(records) ? records : []
+  const safeUsers = Array.isArray(users) ? users : []
+  const safePatients = Array.isArray(patients) ? patients : []
+  const safeLogs = Array.isArray(logs) ? logs : []
+  const totalScreenings = safeRecords.length
+  const totalUsers = safeUsers.length
+  const enabledUsers = safeUsers.filter((user) => user.enabled === true).length
+
+  return {
+    totalScreenings,
+    totalUsers,
+    enabledUsers,
+    abnormalRate: totalScreenings === 0 ? 0 : (safeRecords.filter(isAbnormal).length / totalScreenings) * 100,
+    pendingPatients: safePatients.filter((patient) => patient.followUpStatus === 'pending').length,
+    modelAvailable: Boolean(modelSettings?.modelName && modelSettings?.version),
+    recentActivity: [...safeLogs].sort((first, second) => new Date(second?.timestamp || 0) - new Date(first?.timestamp || 0)).slice(0, 5),
+    roleDistribution: {
+      admin: safeUsers.filter((user) => user.role === 'admin').length,
+      doctor: safeUsers.filter((user) => user.role === 'doctor').length
+    }
+  }
+}

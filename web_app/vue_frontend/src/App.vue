@@ -59,6 +59,32 @@
             :delete-patient="store.deletePatient"
             @start-screening="handleStartScreening"
           />
+          <AdminDashboardView
+            v-else-if="activePage === 'admin-dashboard'"
+            :records="store.records"
+            :users="store.users"
+            :patients="store.patients"
+            :logs="store.logs"
+            :model-settings="store.modelSettings"
+          />
+          <UserManagementView
+            v-else-if="activePage === 'admin-user'"
+            :users="store.users"
+            :session="session"
+            :save-user="store.saveUser"
+            :toggle-user="store.toggleUser"
+            :add-log="store.addLog"
+          />
+          <ModelSettingsView
+            v-else-if="activePage === 'admin-model'"
+            :model-settings="store.modelSettings"
+            :model-health="modelInfo"
+            :save-model-settings="store.saveModelSettings"
+          />
+          <AuditLogsView
+            v-else-if="activePage === 'admin-log'"
+            :logs="store.logs"
+          />
           <PlaceholderView v-else :page-key="activePage" :title="pageTitle" />
         </main>
       </div>
@@ -82,9 +108,13 @@ import AppTopbar from './components/AppTopbar.vue'
 import ScreeningPage from './components/ScreeningPage.vue'
 import { useAppStore } from './composables/useAppStore'
 import LoginView from './views/LoginView.vue'
+import AdminDashboardView from './views/AdminDashboardView.vue'
+import AuditLogsView from './views/AuditLogsView.vue'
+import ModelSettingsView from './views/ModelSettingsView.vue'
 import PlaceholderView from './views/PlaceholderView.vue'
 import PatientsView from './views/PatientsView.vue'
 import RecordsView from './views/RecordsView.vue'
+import UserManagementView from './views/UserManagementView.vue'
 import WorkbenchView from './views/WorkbenchView.vue'
 
 const LAST_PAGE_STORAGE_KEY = 'colposcreen:last-page'
