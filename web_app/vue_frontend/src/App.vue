@@ -86,6 +86,14 @@
             v-else-if="activePage === 'admin-log'"
             :logs="store.logs"
           />
+          <ProfileView
+            v-else-if="activePage === 'profile'"
+            :session="session"
+            :profile="profile"
+            :is-dark="isDark"
+            :save-profile="store.saveProfile"
+            @toggle-theme="toggleTheme"
+          />
           <PlaceholderView v-else :page-key="activePage" :title="pageTitle" />
         </main>
       </div>
@@ -114,6 +122,7 @@ import AuditLogsView from './views/AuditLogsView.vue'
 import ModelSettingsView from './views/ModelSettingsView.vue'
 import PlaceholderView from './views/PlaceholderView.vue'
 import PatientsView from './views/PatientsView.vue'
+import ProfileView from './views/ProfileView.vue'
 import RecordsView from './views/RecordsView.vue'
 import UserManagementView from './views/UserManagementView.vue'
 import WorkbenchView from './views/WorkbenchView.vue'
