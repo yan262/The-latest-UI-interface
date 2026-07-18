@@ -62,15 +62,11 @@ def initialize_database(database_path: str | None = None) -> None:
 
 
 def seed_users(connection: sqlite3.Connection) -> None:
-    existing_count = connection.execute("select count(*) from users").fetchone()[0]
-    if existing_count:
-        return
-
     now = utc_now()
     for user_id, username, display_name, role, department in SEED_USERS:
         connection.execute(
             """
-            insert into users (
+            insert or ignore into users (
                 id, username, display_name, role, department, password_hash,
                 enabled, created_at, updated_at, last_login_at
             ) values (?, ?, ?, ?, ?, ?, 1, ?, ?, null)

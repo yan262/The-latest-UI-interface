@@ -32,6 +32,26 @@ def test_initialize_database_does_not_duplicate_seed_users(tmp_path):
     assert count == 2
 
 
+def test_initialize_database_seeds_missing_default_user_in_partially_populated_database(tmp_path):
+    database_path = tmp_path / "colposcreen-test.db"
+
+    initialize_database(str(database_path))
+    with connect_database(str(database_path)) as connection:
+        connection.execute("delete from users where id = ?", ("user-doctor",))
+        connection.commit()
+
+    initialize_database(str(database_path))
+
+    with connect_database(str(database_path)) as connection:
+        repository = UserRepository(connection)
+        admin = repository.find_by_id("user-admin")
+        doctor = repository.find_by_id("user-doctor")
+
+    assert admin is not None
+    assert doctor is not None
+    assert doctor["enabled"] is True
+
+
 def test_repository_can_disable_and_find_user(tmp_path):
     database_path = tmp_path / "colposcreen-test.db"
     initialize_database(str(database_path))
