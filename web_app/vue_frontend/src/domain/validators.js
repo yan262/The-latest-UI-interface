@@ -11,21 +11,36 @@ function error(field, message) {
   return { field, message }
 }
 
-export function validateLogin(form = {}, captcha = '') {
+function normalized(value) {
+  return String(value ?? '').trim().toLocaleLowerCase()
+}
+
+function findLoginUser(username, role, users) {
+  if (!Array.isArray(users)) return null
+  return users.find((user) => normalized(user.username) === normalized(username) && user.role === role && user.enabled === true) ?? null
+}
+
+export function validateLogin(form = {}, captcha = '', users = null) {
   const username = String(form.username ?? '').trim()
   const password = String(form.password ?? '')
   const enteredCaptcha = String(form.captcha ?? '').trim()
+  const role = form.role ?? 'doctor'
 
   if (!username) return error('username', '请输入用户名')
   if (!password) return error('password', '请输入密码')
   if (!enteredCaptcha) return error('captcha', '请输入验证码')
   if (!form.agree) return error('agree', '请先同意研究须知')
-  if (DEMO_CREDENTIALS[username] !== password) return error('password', '账号或密码错误')
+  if (Array.isArray(users) && users.some((user) => normalized(user.username) === normalized(username) && user.role !== role && user.enabled === true)) {
+    return error('role', '选择的登录角色与账号不匹配')
+  }
+  const user = findLoginUser(username, role, users)
+  const expectedPassword = Array.isArray(users) ? (user ? '123456' : undefined) : DEMO_CREDENTIALS[username]
+  if (expectedPassword !== password) return error('password', '账号或密码错误')
   if (enteredCaptcha.toLowerCase() !== String(captcha).trim().toLowerCase()) {
     return error('captcha', '验证码错误')
   }
 
-  return { valid: true }
+  return user ? { valid: true, user } : { valid: true }
 }
 
 export function imageIdentity(file) {

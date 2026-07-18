@@ -6,9 +6,15 @@ import { nextTick } from 'vue'
 import ElementPlus from 'element-plus'
 import LoginView from './LoginView.vue'
 
+const demoUsers = [
+  { id: 'user-doctor', username: 'doctor', role: 'doctor', enabled: true },
+  { id: 'user-admin', username: 'admin', role: 'admin', enabled: true }
+]
+
 function mountLoginView() {
   return mount(LoginView, {
     attachTo: document.body,
+    props: { users: demoUsers },
     global: {
       plugins: [ElementPlus]
     }
@@ -81,7 +87,7 @@ describe('LoginView', () => {
     await flushPromises()
 
     expect(wrapper.emitted('login')).toEqual([[
-      { username: 'doctor', role: 'doctor', remember: false }
+      { username: 'doctor', userId: 'user-doctor', role: 'doctor', remember: false }
     ]])
   })
 
@@ -103,7 +109,7 @@ describe('LoginView', () => {
     await flushPromises()
 
     expect(wrapper.emitted('login')).toEqual([[
-      { username: 'doctor', role: 'doctor', remember: false }
+      { username: 'doctor', userId: 'user-doctor', role: 'doctor', remember: false }
     ]])
   })
 

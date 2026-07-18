@@ -1,6 +1,6 @@
 <template>
   <div class="app-root" :class="{ dark: isDark }">
-    <LoginView v-if="!session.authenticated" @login="handleLogin" />
+    <LoginView v-if="!session.authenticated" :users="store.users" @login="handleLogin" />
 
     <section v-else class="admin-layout">
       <AppSidebar

@@ -63,6 +63,9 @@ import { nextTick, reactive, ref } from 'vue'
 import { Lock, User } from '@element-plus/icons-vue'
 import { validateLogin } from '../domain/validators'
 
+const props = defineProps({
+  users: { type: Array, default: () => [] }
+})
 const emit = defineEmits(['login'])
 const formRef = ref()
 const captcha = ref(createCaptcha())
@@ -125,16 +128,10 @@ async function submitLogin() {
     return
   }
 
-  const validation = validateLogin(form, captcha.value)
+  const validation = validateLogin(form, captcha.value, props.users)
   if (!validation.valid) {
     validationErrors[validation.field] = validation.message
     await formRef.value.validateField(validation.field).catch(() => undefined)
-    return
-  }
-
-  if (form.role !== form.username.trim()) {
-    validationErrors.role = '选择的登录角色与账号不匹配'
-    await formRef.value.validateField('role').catch(() => undefined)
     return
   }
 
@@ -144,6 +141,7 @@ async function submitLogin() {
     await new Promise((resolve) => requestAnimationFrame(resolve))
     emit('login', {
       username: form.username.trim(),
+      userId: validation.user?.id ?? '',
       role: form.role,
       remember: form.remember
     })

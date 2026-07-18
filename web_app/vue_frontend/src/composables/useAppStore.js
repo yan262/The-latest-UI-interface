@@ -61,6 +61,15 @@ export function createAppStore(storage) {
     target.value = first(repository.list(), null)
   }
 
+  function hydrateSessionUserId() {
+    if (!session.value?.authenticated || session.value.userId) return
+    const currentUser = users.value.find((user) => normalized(user.username) === normalized(session.value.username) && user.role === session.value.role)
+    if (!currentUser) return
+
+    session.value = { ...session.value, userId: currentUser.id }
+    if (session.value.remember) persistSingleton(session, sessionRepository)
+  }
+
   function reconcilePatientFollowUp(patientIds) {
     const affectedIds = new Set(patientIds.filter(Boolean))
     if (affectedIds.size === 0) return
@@ -90,6 +99,8 @@ export function createAppStore(storage) {
       syncRows(patients, patientRepository)
     }
   }
+
+  hydrateSessionUserId()
 
   function addLog(event = {}) {
     const entry = {

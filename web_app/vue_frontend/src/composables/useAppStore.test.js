@@ -304,6 +304,22 @@ describe('createAppStore', () => {
     }])
   })
 
+  it('hydrates a legacy remembered session with a stable user id', () => {
+    const storage = createMemoryStorage()
+    storage.setItem('colposcreen:session', JSON.stringify([{ authenticated: true, username: 'admin', role: 'admin', remember: true }]))
+
+    const store = createAppStore(storage)
+
+    expect(store.session.value).toMatchObject({
+      authenticated: true,
+      userId: 'user-admin',
+      username: 'admin',
+      role: 'admin',
+      remember: true
+    })
+    expect(JSON.parse(storage.getItem('colposcreen:session'))[0].userId).toBe('user-admin')
+  })
+
   it('clears persisted session state on logout', () => {
     const storage = createMemoryStorage()
     const store = createAppStore(storage)

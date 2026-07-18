@@ -32,6 +32,24 @@ describe('domain behavior', () => {
     expect(validateLogin({ username: 'admin', password: '123456', captcha: '8A5K', agree: true }, '8A5K')).toEqual({ valid: true })
   })
 
+  it('accepts renamed enabled users from the user directory', () => {
+    const users = [{ id: 'user-admin', username: 'renamed-admin', role: 'admin', enabled: true }]
+
+    expect(validateLogin({ username: 'renamed-admin', password: '123456', captcha: '8A5K', role: 'admin', agree: true }, '8A5K', users)).toEqual({
+      valid: true,
+      user: users[0]
+    })
+  })
+
+  it('rejects disabled users from the user directory', () => {
+    const users = [{ id: 'user-admin', username: 'admin', role: 'admin', enabled: false }]
+
+    expect(validateLogin({ username: 'admin', password: '123456', captcha: '8A5K', role: 'admin', agree: true }, '8A5K', users)).toEqual({
+      field: 'password',
+      message: '账号或密码错误'
+    })
+  })
+
   it('returns field errors for required login values and research notice', () => {
     expect(validateLogin({}, '8A5K')).toEqual({ field: 'username', message: '请输入用户名' })
     expect(validateLogin({ username: 'doctor', password: '123456', captcha: '8A5K', agree: false }, '8A5K').field).toBe('agree')
