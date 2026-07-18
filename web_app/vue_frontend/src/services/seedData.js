@@ -84,9 +84,16 @@ export function createSeedData() {
       detail: 'Demo data initialized'
     }],
     profile: [{
-      id: 'profile',
+      id: 'profile-user-doctor',
+      userId: 'user-doctor',
       displayName: 'Screening Doctor',
       department: 'Gynecology',
+      updatedAt: '2026-07-01T08:00:00.000Z'
+    }, {
+      id: 'profile-user-admin',
+      userId: 'user-admin',
+      displayName: 'System Admin',
+      department: 'Administration',
       updatedAt: '2026-07-01T08:00:00.000Z'
     }],
     screeningPrefill: []

@@ -65,7 +65,7 @@
         <header class="card-heading"><h3>界面偏好</h3><span>同步顶部主题开关</span></header>
         <div class="theme-row">
           <span>{{ isDark ? '深色模式' : '浅色模式' }}</span>
-          <el-switch :model-value="isDark" active-text="深色" inactive-text="浅色" @change="$emit('toggle-theme')" />
+          <el-switch :model-value="isDark" active-text="深色" inactive-text="浅色" aria-label="切换深色模式" @change="$emit('toggle-theme')" />
         </div>
         <p>主题偏好会保存在浏览器本地，便于论文演示时快速切换环境光线。</p>
       </article>
@@ -151,11 +151,11 @@ function changePassword() {
 </script>
 
 <style scoped>
-.profile-view { max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; }
+.profile-view { width: 100%; max-width: none; margin: 0; display: grid; gap: 18px; }
 .profile-heading, .card-heading, .form-actions, .theme-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .profile-heading p { margin: 0; color: #2d8cf0; font-size: 13px; font-weight: 800; }
 .profile-heading h2 { margin: 4px 0 0; color: #17233d; font-size: 26px; font-weight: 800; }
-.profile-grid { display: grid; grid-template-columns: minmax(280px, .85fr) minmax(0, 1.15fr); gap: 14px; align-items: start; }
+.profile-grid { display: grid; grid-template-columns: minmax(360px, .75fr) minmax(560px, 1.25fr); gap: 14px; align-items: start; }
 .profile-card { min-width: 0; border: 1px solid #e0eaf2; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgba(23, 35, 61, .04); padding: 16px; }
 .account-card { display: grid; gap: 16px; }
 .account-card header { display: flex; align-items: center; gap: 12px; }
@@ -174,6 +174,15 @@ function changePassword() {
 :global(.dark) .profile-heading h2, :global(.dark) .account-card h3, :global(.dark) .card-heading h3, :global(.dark) .account-card dd, :global(.dark) .theme-row { color: #f4f8fc; }
 :global(.dark) .profile-card { border-color: #2a4056; background: #142131; }
 :global(.dark) .account-card dl div, :global(.dark) .theme-row { border-color: #2d4258; background: #17293a; }
-@media (max-width: 900px) { .profile-grid { grid-template-columns: 1fr; } }
+:global(.dark) .profile-card {
+  --el-fill-color-blank: #142131;
+  --el-fill-color-light: #17293a;
+  --el-bg-color: #142131;
+  --el-text-color-primary: #f4f8fc;
+  --el-text-color-regular: #b8c7d8;
+  --el-border-color: #2a4056;
+  --el-border-color-light: #2d4258;
+}
+@media (max-width: 1180px) { .profile-grid { grid-template-columns: 1fr; } }
 @media (max-width: 620px) { .profile-heading, .form-actions { align-items: stretch; flex-direction: column; }.profile-heading { align-items: flex-start; }.form-actions :deep(.el-button) { margin: 0; width: 100%; }.account-card dl div, .theme-row { align-items: flex-start; flex-direction: column; } }
 </style>

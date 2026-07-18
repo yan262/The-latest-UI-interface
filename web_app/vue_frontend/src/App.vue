@@ -1,6 +1,6 @@
 <template>
   <div class="app-root" :class="{ dark: isDark }">
-    <LoginView v-if="!session.authenticated" :users="store.users" @login="handleLogin" />
+    <LoginView v-if="!session.authenticated" :users="users" @login="handleLogin" />
 
     <section v-else class="admin-layout">
       <AppSidebar
@@ -31,46 +31,46 @@
             v-if="activePage === 'screening'"
             :is-dark="isDark"
             :model-info="modelInfo"
-            :patients="store.patients"
-            :screening-prefill="store.screeningPrefill"
+            :patients="patients"
+            :screening-prefill="screeningPrefill"
             :save-diagnosis="store.saveDiagnosis"
             :clear-screening-prefill="store.clearScreeningPrefill"
           />
           <WorkbenchView
             v-else-if="activePage === 'workbench'"
-            :records="store.records"
-            :patients="store.patients"
+            :records="records"
+            :patients="patients"
             @open-screening="navigate('screening')"
             @open-records="navigate('records')"
             @open-patients="navigate('patient')"
           />
           <RecordsView
             v-else-if="activePage === 'records'"
-            :records="store.records"
+            :records="records"
             :delete-record="store.deleteRecord"
             :clear-records="store.clearRecords"
             @open-screening="navigate('screening')"
           />
           <PatientsView
             v-else-if="activePage === 'patient'"
-            :patients="store.patients"
-            :records="store.records"
+            :patients="patients"
+            :records="records"
             :save-patient="store.savePatient"
             :delete-patient="store.deletePatient"
             @start-screening="handleStartScreening"
           />
           <AdminDashboardView
             v-else-if="activePage === 'admin-dashboard'"
-            :records="store.records"
-            :users="store.users"
-            :patients="store.patients"
-            :logs="store.logs"
-            :model-settings="store.modelSettings"
+            :records="records"
+            :users="users"
+            :patients="patients"
+            :logs="logs"
+            :model-settings="modelSettings"
             :model-health="modelInfo"
           />
           <UserManagementView
             v-else-if="activePage === 'admin-user'"
-            :users="store.users"
+            :users="users"
             :session="session"
             :save-user="store.saveUser"
             :toggle-user="store.toggleUser"
@@ -78,13 +78,13 @@
           />
           <ModelSettingsView
             v-else-if="activePage === 'admin-model'"
-            :model-settings="store.modelSettings"
+            :model-settings="modelSettings"
             :model-health="modelInfo"
             :save-model-settings="store.saveModelSettings"
           />
           <AuditLogsView
             v-else-if="activePage === 'admin-log'"
-            :logs="store.logs"
+            :logs="logs"
           />
           <ProfileView
             v-else-if="activePage === 'profile'"
@@ -142,7 +142,7 @@ const menuItems = [
 ]
 
 const store = useAppStore()
-const { profile, session } = store
+const { logs, modelSettings, patients, profile, records, screeningPrefill, session, users } = store
 const isDark = ref(localStorage.getItem('colposcreen:theme') === 'dark')
 const sidebarCollapsed = ref(false)
 const helpVisible = ref(false)

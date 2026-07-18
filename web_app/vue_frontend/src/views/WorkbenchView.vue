@@ -90,21 +90,21 @@ function formatDate(value) {
 </script>
 
 <style scoped>
-.workbench-view { max-width: 1180px; margin: 0 auto; display: grid; gap: 18px; }
+.workbench-view { width: 100%; max-width: none; margin: 0; display: grid; gap: 18px; }
 .workbench-heading, .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .workbench-heading p { margin: 0; color: #2d8cf0; font-size: 13px; font-weight: 800; }
 .workbench-heading h2 { margin: 4px 0 0; color: #17233d; font-size: 26px; font-weight: 800; }
 .quick-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
-.metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.metric-grid { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 14px; }
 .metric-card { position: relative; overflow: hidden; min-height: 126px; border: 1px solid #e0eaf2; border-radius: 8px; background: #fff; padding: 18px; box-shadow: 0 2px 8px rgba(23, 35, 61, 0.04); }
 .metric-card::before { position: absolute; top: 0; left: 0; width: 5px; height: 100%; background: #2d8cf0; content: ''; }
 .metric-card.coral::before { background: #f9735b; }.metric-card.teal::before { background: #18a999; }.metric-card.amber::before { background: #d98b24; }
 .metric-card span, .metric-card small { display: block; color: #718096; font-size: 12px; }.metric-card strong { display: inline-block; margin: 13px 7px 0 0; color: #17233d; font-size: 30px; line-height: 1; }.metric-card small { display: inline; }
-.workbench-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, .85fr); gap: 18px; }
+.workbench-grid { display: grid; grid-template-columns: minmax(520px, 1.65fr) minmax(320px, .85fr); gap: 18px; }
 .panel { min-width: 0; border: 1px solid #e0eaf2; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgba(23, 35, 61, 0.04); }
 .panel-heading { min-height: 68px; padding: 14px 18px; border-bottom: 1px solid #e6edf3; }.panel-heading h3 { margin: 0; color: #17233d; font-size: 16px; font-weight: 800; }.panel-heading p { margin: 4px 0 0; color: #718096; font-size: 12px; }
 .recent-panel :deep(.el-table) { cursor: pointer; }.followup-list { display: grid; padding: 8px 14px; }.followup-list button { width: 100%; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; border: 0; border-bottom: 1px solid #edf2f6; background: transparent; padding: 11px 4px; color: #24364b; text-align: left; cursor: pointer; }.followup-list button:last-child { border-bottom: 0; }.followup-list button:hover { background: #f7fbff; }.patient-avatar { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 6px; background: #eaf5ff; color: #2d8cf0; font-size: 13px; font-weight: 800; }.followup-list strong, .followup-list small { display: block; }.followup-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.followup-list small { margin-top: 3px; color: #718096; font-size: 12px; }
 :global(.dark) .workbench-heading h2, :global(.dark) .metric-card strong, :global(.dark) .panel-heading h3, :global(.dark) .followup-list strong { color: #f4f8fc; }:global(.dark) .metric-card, :global(.dark) .panel { border-color: #2a4056; background: #142131; }:global(.dark) .panel-heading, :global(.dark) .followup-list button { border-color: #27394f; }:global(.dark) .followup-list button:hover { background: #1a2b3e; }:global(.dark) .patient-avatar { background: #1d3853; }
-@media (max-width: 960px) { .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }.workbench-grid { grid-template-columns: 1fr; } }
+@media (max-width: 1180px) { .metric-grid { grid-template-columns: repeat(2, minmax(220px, 1fr)); }.workbench-grid { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .workbench-heading { align-items: flex-start; flex-direction: column; }.quick-actions { justify-content: flex-start; }.metric-grid { grid-template-columns: 1fr; } }
 </style>

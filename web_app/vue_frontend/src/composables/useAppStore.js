@@ -49,7 +49,8 @@ export function createAppStore(storage) {
   const users = ref(listOrSeed(userRepository, seed.users))
   const modelSettings = ref(first(listOrSeed(modelSettingsRepository, seed.modelSettings), seed.modelSettings[0]))
   const logs = ref(listOrSeed(logRepository, seed.logs))
-  const profile = ref(first(listOrSeed(profileRepository, seed.profile), seed.profile[0]))
+  listOrSeed(profileRepository, seed.profile)
+  const profile = ref(null)
   const screeningPrefill = ref(first(screeningPrefillRepository.list(), null))
 
   function syncRows(target, repository) {
@@ -68,6 +69,34 @@ export function createAppStore(storage) {
 
     session.value = { ...session.value, userId: currentUser.id }
     if (session.value.remember) persistSingleton(session, sessionRepository)
+  }
+
+  function fallbackProfileUserId() {
+    if (session.value?.userId) return session.value.userId
+    const currentUser = users.value.find((user) => normalized(user.username) === normalized(session.value.username) && user.role === session.value.role)
+    return currentUser?.id ?? 'user-doctor'
+  }
+
+  function selectProfile() {
+    const userId = fallbackProfileUserId()
+    const rows = profileRepository.list()
+    const existing = rows.find((row) => row.userId === userId) ?? rows.find((row) => !row.userId)
+    if (existing) {
+      const migrated = existing.userId ? existing : profileRepository.upsert({ ...existing, id: `profile-${userId}`, userId })
+      profile.value = clone(migrated)
+      return profile.value
+    }
+
+    const currentUser = users.value.find((user) => user.id === userId)
+    const saved = profileRepository.upsert({
+      id: `profile-${userId}`,
+      userId,
+      displayName: currentUser?.displayName ?? session.value.username ?? '医护用户',
+      department: currentUser?.department ?? '',
+      updatedAt: timestamp()
+    })
+    profile.value = clone(saved)
+    return profile.value
   }
 
   function reconcilePatientFollowUp(patientIds) {
@@ -101,6 +130,7 @@ export function createAppStore(storage) {
   }
 
   hydrateSessionUserId()
+  selectProfile()
 
   function addLog(event = {}) {
     const entry = {
@@ -132,6 +162,7 @@ export function createAppStore(storage) {
     if (session.value.remember) persistSingleton(session, sessionRepository)
     else sessionRepository.clear()
     addLog({ module: 'session', action: 'login', detail: 'User signed in' })
+    selectProfile()
     return clone(session.value)
   }
 
@@ -139,6 +170,7 @@ export function createAppStore(storage) {
     addLog({ module: 'session', action: 'logout', detail: 'User signed out' })
     session.value = { authenticated: false, userId: '', username: '', role: 'doctor', remember: false }
     sessionRepository.clear()
+    selectProfile()
     return clone(session.value)
   }
 
@@ -323,10 +355,13 @@ export function createAppStore(storage) {
   }
 
   function saveProfile(input = {}) {
+    const userId = fallbackProfileUserId()
+    const current = selectProfile()
     const saved = profileRepository.upsert({
-      ...profile.value,
+      ...current,
       ...input,
-      id: profile.value?.id ?? 'profile',
+      id: current?.id ?? `profile-${userId}`,
+      userId,
       updatedAt: input.updatedAt ?? timestamp()
     })
     profile.value = saved

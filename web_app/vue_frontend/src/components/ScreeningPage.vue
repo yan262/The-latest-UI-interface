@@ -127,7 +127,6 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import {
   Close,
@@ -190,6 +189,7 @@ const errorMessage = ref('')
 let chart = null
 let isApplyingPatientContext = false
 let contextVersion = 0
+let echartsModule = null
 
 const isAbnormal = computed(() => result.value?.prediction === 1 || result.value?.prediction_label === 'Abnormal')
 const diagnosisText = computed(() => (isAbnormal.value ? '宫颈异常（建议进一步活检）' : '正常宫颈'))
@@ -423,7 +423,30 @@ function getErrorMessage(error) {
   return error.message || '图像处理或推理失败，请检查图像后重试。'
 }
 
-function renderChart() {
+async function loadEcharts() {
+  if (!echartsModule) {
+    const [
+      { init, use },
+      { install: installBarChart },
+      { install: installGrid },
+      { install: installTooltip },
+      { install: installCanvasRenderer }
+    ] = await Promise.all([
+      import('echarts/core'),
+      import('echarts/lib/chart/bar/install.js'),
+      import('echarts/lib/component/grid/install.js'),
+      import('echarts/lib/component/tooltip/install.js'),
+      import('echarts/lib/renderer/installCanvasRenderer.js')
+    ])
+    use([installBarChart, installGrid, installTooltip, installCanvasRenderer])
+    echartsModule = { init }
+  }
+  return echartsModule
+}
+
+async function renderChart() {
+  if (!chartEl.value || !result.value) return
+  const echarts = await loadEcharts()
   if (!chartEl.value || !result.value) return
   chart?.dispose()
   chart = echarts.init(chartEl.value, props.isDark ? 'dark' : undefined)

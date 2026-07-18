@@ -341,4 +341,26 @@ describe('createAppStore', () => {
 
     expect(store.logs.value.some((log) => log.action === 'save-model-settings' && log.username === 'doctor' && log.role === 'doctor')).toBe(true)
   })
+
+  it('keeps profile edits scoped to the signed-in user', () => {
+    const storage = createMemoryStorage()
+    const store = createAppStore(storage)
+
+    store.login({ username: 'doctor', role: 'doctor', remember: false })
+    store.saveProfile({ displayName: 'Doctor Profile', department: 'Clinic' })
+
+    store.logout()
+    store.login({ username: 'admin', role: 'admin', remember: false })
+
+    expect(store.profile.value.displayName).not.toBe('Doctor Profile')
+    store.saveProfile({ displayName: 'Admin Profile', department: 'Administration' })
+
+    store.logout()
+    store.login({ username: 'doctor', role: 'doctor', remember: false })
+
+    expect(store.profile.value).toMatchObject({
+      displayName: 'Doctor Profile',
+      department: 'Clinic'
+    })
+  })
 })
