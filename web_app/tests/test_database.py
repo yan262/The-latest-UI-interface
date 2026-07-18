@@ -3,6 +3,17 @@ from security import verify_password
 from users_repository import UserRepository
 
 
+def test_initialize_database_preserves_schema_and_seed_users_for_memory_connections():
+    initialize_database(":memory:")
+
+    with connect_database(":memory:") as connection:
+        repository = UserRepository(connection)
+        admin = repository.find_by_username_and_role("admin", "admin")
+
+    assert admin is not None
+    assert admin["id"] == "user-admin"
+
+
 def test_initialize_database_seeds_default_users(tmp_path):
     database_path = tmp_path / "colposcreen-test.db"
 

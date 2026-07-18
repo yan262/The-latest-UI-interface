@@ -61,3 +61,33 @@ FIXED
 - Default accounts are now seeded independently with conflict-safe `insert or ignore`, so a partially populated database is repaired without duplicating existing users.
 - Added the explicit `bcrypt<5` compatibility bound for `passlib[bcrypt]>=1.7.4`.
 - Changes remain scoped to Task 2 backend database tests/logic and the requested dependency bound; no frontend files or auth routes were touched.
+
+## Review Fix Report: Shared In-Memory Database
+
+### Fix status
+
+FIXED
+
+### Files changed
+
+- `web_app/database.py`
+- `web_app/tests/test_database.py`
+
+### Tests run
+
+- `$env:PYTHONPATH = (Join-Path (Get-Location) '.tmp-task2-deps-legacy'); python -m pytest tests/test_database.py::test_initialize_database_preserves_schema_and_seed_users_for_memory_connections -q` from `web_app`: RED, 1 failed with `sqlite3.OperationalError: no such table: users` before the production fix.
+- `$env:PYTHONPATH = (Join-Path (Get-Location) '.tmp-task2-deps-legacy'); python -m pytest tests/test_database.py::test_initialize_database_preserves_schema_and_seed_users_for_memory_connections -q` from `web_app`: GREEN, 1 passed after the production fix.
+- `$env:PYTHONPATH = (Join-Path (Get-Location) '.tmp-task2-deps-legacy'); python -m pytest tests/test_database.py -q` from `web_app`: 5 passed.
+- `$env:PYTHONPATH = (Join-Path (Get-Location) '.tmp-task2-deps-legacy'); python -m pytest tests -q` from `web_app`: 8 passed.
+- `git diff --check`: passed.
+
+### New commit hash
+
+`7de2c832447148060ba09168a32412446b9dcbb4`
+
+### Self-review notes
+
+- `":memory:"` now maps to a process-local named shared-memory SQLite URI, and a module-level keeper connection remains open so schema and seed data survive subsequent test connections.
+- File-backed database paths continue using the original filesystem-backed SQLite behavior.
+- Password hashing and conflict-safe seed insertion are unchanged.
+- No frontend files, auth routes, `backend_server.py`, or unrelated user changes were modified.

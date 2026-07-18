@@ -39,6 +39,9 @@ SEED_USERS = [
     ("user-doctor", "doctor", "Screening Doctor", "doctor", "Gynecology"),
 ]
 
+SHARED_MEMORY_URI = "file:colposcreen_shared?mode=memory&cache=shared"
+_memory_keeper: sqlite3.Connection | None = None
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -46,9 +49,14 @@ def utc_now() -> str:
 
 def connect_database(database_path: str | None = None) -> sqlite3.Connection:
     path = database_path or get_settings().database_path
-    if path != ":memory:":
+    if path == ":memory:":
+        global _memory_keeper
+        if _memory_keeper is None:
+            _memory_keeper = sqlite3.connect(SHARED_MEMORY_URI, uri=True)
+        connection = sqlite3.connect(SHARED_MEMORY_URI, uri=True)
+    else:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
+        connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
     connection.execute("pragma foreign_keys = on")
     return connection
