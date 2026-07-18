@@ -80,9 +80,16 @@ export function createAppStore(storage) {
   function selectProfile() {
     const userId = fallbackProfileUserId()
     const rows = profileRepository.list()
-    const existing = rows.find((row) => row.userId === userId) ?? rows.find((row) => !row.userId)
+    const existing = rows.find((row) => row.userId === userId)
     if (existing) {
-      const migrated = existing.userId ? existing : profileRepository.upsert({ ...existing, id: `profile-${userId}`, userId })
+      profile.value = clone(existing)
+      return profile.value
+    }
+
+    const legacy = rows.find((row) => !row.userId)
+    if (legacy) {
+      const migrated = profileRepository.upsert({ ...legacy, id: `profile-${userId}`, userId })
+      if (legacy.id !== migrated.id) profileRepository.remove(legacy.id)
       profile.value = clone(migrated)
       return profile.value
     }

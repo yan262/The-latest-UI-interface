@@ -363,4 +363,32 @@ describe('createAppStore', () => {
       department: 'Clinic'
     })
   })
+
+  it('migrates a legacy unscoped profile only once', () => {
+    const storage = createMemoryStorage()
+    storage.setItem('colposcreen:profile', JSON.stringify([{
+      id: 'profile',
+      displayName: 'Legacy Doctor',
+      department: 'Legacy Clinic',
+      updatedAt: '2026-07-16T00:00:00.000Z'
+    }]))
+    const store = createAppStore(storage)
+
+    store.login({ username: 'doctor', role: 'doctor', remember: false })
+    expect(store.profile.value).toMatchObject({
+      userId: 'user-doctor',
+      displayName: 'Legacy Doctor',
+      department: 'Legacy Clinic'
+    })
+
+    store.logout()
+    store.login({ username: 'admin', role: 'admin', remember: false })
+
+    expect(store.profile.value).toMatchObject({
+      userId: 'user-admin',
+      displayName: 'System Admin',
+      department: 'Administration'
+    })
+    expect(JSON.parse(storage.getItem('colposcreen:profile')).some((row) => !row.userId)).toBe(false)
+  })
 })
