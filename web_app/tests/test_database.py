@@ -48,6 +48,45 @@ def test_initialize_database_uses_environment_seed_passwords(monkeypatch, tmp_pa
     assert verify_password("doctor-production-password", doctor["password_hash"]) is True
 
 
+def test_initialize_database_preserves_existing_seed_passwords_without_rotation(monkeypatch, tmp_path):
+    database_path = str(tmp_path / "preserve-seeds.db")
+    initialize_database(database_path)
+
+    monkeypatch.setenv("COLPOSCREEN_ADMIN_PASSWORD", "new-admin-password")
+    monkeypatch.setenv("COLPOSCREEN_DOCTOR_PASSWORD", "new-doctor-password")
+    initialize_database(database_path)
+
+    with connect_database(database_path) as connection:
+        repository = UserRepository(connection)
+        admin = repository.find_by_username_and_role("admin", "admin")
+        doctor = repository.find_by_username_and_role("doctor", "doctor")
+
+    assert verify_password("123456", admin["password_hash"]) is True
+    assert verify_password("123456", doctor["password_hash"]) is True
+    assert verify_password("new-admin-password", admin["password_hash"]) is False
+    assert verify_password("new-doctor-password", doctor["password_hash"]) is False
+
+
+def test_initialize_database_rotates_existing_seed_passwords_when_enabled(monkeypatch, tmp_path):
+    database_path = str(tmp_path / "rotate-seeds.db")
+    initialize_database(database_path)
+
+    monkeypatch.setenv("COLPOSCREEN_ADMIN_PASSWORD", "rotated-admin-password")
+    monkeypatch.setenv("COLPOSCREEN_DOCTOR_PASSWORD", "rotated-doctor-password")
+    monkeypatch.setenv("COLPOSCREEN_ROTATE_SEED_PASSWORDS", "true")
+    initialize_database(database_path)
+
+    with connect_database(database_path) as connection:
+        repository = UserRepository(connection)
+        admin = repository.find_by_username_and_role("admin", "admin")
+        doctor = repository.find_by_username_and_role("doctor", "doctor")
+
+    assert verify_password("rotated-admin-password", admin["password_hash"]) is True
+    assert verify_password("rotated-doctor-password", doctor["password_hash"]) is True
+    assert verify_password("123456", admin["password_hash"]) is False
+    assert verify_password("123456", doctor["password_hash"]) is False
+
+
 def test_initialize_database_does_not_duplicate_seed_users(tmp_path):
     database_path = tmp_path / "colposcreen-test.db"
 
