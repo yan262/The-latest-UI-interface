@@ -36,3 +36,9 @@ Thumbs.db
 
 # Env files
 .env
+
+# Runtime data
+runtime/
+*.db
+*.db-shm
+*.db-wal

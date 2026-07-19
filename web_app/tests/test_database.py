@@ -3,10 +3,11 @@ from security import verify_password
 from users_repository import UserRepository
 
 
-def test_initialize_database_preserves_schema_and_seed_users_for_memory_connections():
-    initialize_database(":memory:")
+def test_initialize_database_preserves_schema_and_seed_users(tmp_path):
+    database_path = str(tmp_path / "isolated-test.db")
+    initialize_database(database_path)
 
-    with connect_database(":memory:") as connection:
+    with connect_database(database_path) as connection:
         repository = UserRepository(connection)
         admin = repository.find_by_username_and_role("admin", "admin")
 
@@ -29,6 +30,22 @@ def test_initialize_database_seeds_default_users(tmp_path):
     assert verify_password("123456", admin["password_hash"]) is True
     assert doctor["id"] == "user-doctor"
     assert doctor["enabled"] is True
+
+
+def test_initialize_database_uses_environment_seed_passwords(monkeypatch, tmp_path):
+    database_path = str(tmp_path / "configured-seeds.db")
+    monkeypatch.setenv("COLPOSCREEN_ADMIN_PASSWORD", "admin-production-password")
+    monkeypatch.setenv("COLPOSCREEN_DOCTOR_PASSWORD", "doctor-production-password")
+
+    initialize_database(database_path)
+
+    with connect_database(database_path) as connection:
+        repository = UserRepository(connection)
+        admin = repository.find_by_username_and_role("admin", "admin")
+        doctor = repository.find_by_username_and_role("doctor", "doctor")
+
+    assert verify_password("admin-production-password", admin["password_hash"]) is True
+    assert verify_password("doctor-production-password", doctor["password_hash"]) is True
 
 
 def test_initialize_database_does_not_duplicate_seed_users(tmp_path):

@@ -424,12 +424,18 @@ def register_inference_routes(app_instance: FastAPI) -> None:
     app_instance.get("/api/model_info")(model_info)
 
 
-def create_app(database_path: str | None = None, load_static: bool = True) -> FastAPI:
+def create_app(
+    database_path: str | None = None,
+    load_static: bool = True,
+    load_model_on_startup: bool | None = None,
+) -> FastAPI:
     settings = get_settings()
 
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI):
         initialize_database(app_instance.state.database_path)
+        if app_instance.state.load_model_on_startup:
+            load_model()
         yield
 
     app_instance = FastAPI(
@@ -447,6 +453,9 @@ def create_app(database_path: str | None = None, load_static: bool = True) -> Fa
         lifespan=lifespan,
     )
     app_instance.state.database_path = database_path or settings.database_path
+    app_instance.state.load_model_on_startup = (
+        settings.load_model_on_startup if load_model_on_startup is None else load_model_on_startup
+    )
     app_instance.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins) or ["*"],
@@ -457,8 +466,8 @@ def create_app(database_path: str | None = None, load_static: bool = True) -> Fa
     app_instance.include_router(auth_router)
     register_inference_routes(app_instance)
     if load_static:
-        frontend_dir = Path(__file__).parent
-        if frontend_dir.exists():
+        frontend_dir = Path(__file__).parent / "vue_frontend" / "dist"
+        if frontend_dir.is_dir():
             app_instance.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="static")
     return app_instance
 
@@ -473,8 +482,6 @@ if __name__ == "__main__":
     import uvicorn
 
     # 启动时加载模型
-    load_model()
-
     print(f"\n  Frontend: http://localhost:8000")
     print(f"  API docs: http://localhost:8000/docs")
     print(f"  Health:   http://localhost:8000/api/health")

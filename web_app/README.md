@@ -75,7 +75,7 @@ python backend_server.py
 后端启动时会自动创建 SQLite 数据库：
 
 ```powershell
-E:\My_dataset\cervical_screening_project\web_app\colposcreen.db
+E:\My_dataset\cervical_screening_project\runtime\colposcreen.db
 ```
 
 首次启动会初始化两个账号：
@@ -94,7 +94,7 @@ E:\My_dataset\cervical_screening_project\web_app\colposcreen.db
 
 ```powershell
 $env:COLPOSCREEN_SECRET_KEY="请替换为随机长密钥"
-$env:COLPOSCREEN_DATABASE_PATH="E:\My_dataset\cervical_screening_project\web_app\colposcreen.db"
+$env:COLPOSCREEN_DATABASE_PATH="E:\My_dataset\cervical_screening_project\runtime\colposcreen.db"
 ```
 
 ### 终端 2：启动 Vue3 前端页面
@@ -196,3 +196,40 @@ curl -X POST http://localhost:8000/api/predict \
 ## ⚠️ 免责声明
 
 本系统仅供 **科研演示与教学参考**，**不可替代专业医师诊断**。任何临床决策请以病理活检金标准为准。
+## Deployment and Credentials
+
+Build the Vue application before serving it from FastAPI. The backend mounts only
+`vue_frontend/dist`; it never exposes backend source files or runtime data.
+
+```powershell
+cd web_app\vue_frontend
+npm.cmd run build
+
+cd ..
+uvicorn backend_server:app --host 0.0.0.0 --port 8000
+```
+
+The default SQLite path is `runtime/colposcreen.db`, outside the static frontend
+directory. Set these environment variables before a production startup:
+
+```powershell
+$env:COLPOSCREEN_SECRET_KEY="replace-with-a-long-random-secret"
+$env:COLPOSCREEN_DATABASE_PATH="E:\colposcreen-runtime\colposcreen.db"
+$env:COLPOSCREEN_ADMIN_PASSWORD="replace-the-admin-seed-password"
+$env:COLPOSCREEN_DOCTOR_PASSWORD="replace-the-doctor-seed-password"
+```
+
+`admin / 123456` and `doctor / 123456` are development-only defaults and emit a
+startup warning. Seed-password variables apply when the database first creates
+the accounts. To rotate existing seed accounts, set the new passwords and run
+one controlled startup with `COLPOSCREEN_ROTATE_SEED_PASSWORDS=true`; remove the
+rotation flag immediately afterward.
+
+Model loading occurs during FastAPI lifespan startup, including when launched
+with `uvicorn backend_server:app`. Set `COLPOSCREEN_LOAD_MODEL_ON_STARTUP=false`
+only for lightweight non-inference processes such as authentication tests.
+
+Authentication endpoints include `POST /api/auth/login`, `GET /api/auth/me`, and
+`POST /api/auth/logout`. Logout requires a bearer token, records an audit event,
+and returns `{ "ok": true }`. Tokens are stateless and remain cryptographically
+valid until their expiry; clients must discard the token after logout.
