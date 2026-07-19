@@ -34,12 +34,21 @@ function toBooleanStatus(value) {
   return null
 }
 
+function validatePassword(value) {
+  if (!value.password) return { valid: false, field: 'password', message: '请输入初始密码' }
+  if (value.password.length < 6) return { valid: false, field: 'password', message: '密码至少 6 位' }
+  if (value.password !== value.confirmPassword) return { valid: false, field: 'confirmPassword', message: '两次输入的密码不一致' }
+  return { valid: true }
+}
+
 export function validateUser(input = {}, users = []) {
   const value = {
     ...input,
     username: String(input.username ?? '').trim(),
     displayName: String(input.displayName ?? '').trim(),
-    department: String(input.department ?? '').trim()
+    department: String(input.department ?? '').trim(),
+    password: String(input.password ?? ''),
+    confirmPassword: String(input.confirmPassword ?? '')
   }
 
   if (!value.username) return { valid: false, field: 'username', message: '请输入用户名' }
@@ -51,7 +60,15 @@ export function validateUser(input = {}, users = []) {
   if (!value.department) return { valid: false, field: 'department', message: '请输入所属科室' }
   if (typeof value.enabled !== 'boolean') return { valid: false, field: 'enabled', message: '请选择启用状态' }
 
-  return { valid: true, value }
+  const isCreating = !String(value.id ?? '').trim()
+  if (isCreating) {
+    const passwordResult = validatePassword(value)
+    if (!passwordResult.valid) return passwordResult
+  }
+
+  const { confirmPassword, ...safeValue } = value
+  if (!isCreating && !safeValue.password) delete safeValue.password
+  return { valid: true, value: safeValue }
 }
 
 export function validateAdminUserSave(input = {}, users = [], session = {}) {

@@ -12,7 +12,7 @@
     </section>
 
     <section class="screening-grid">
-      <aside class="image-console">
+      <aside class="image-console medical-film-console">
         <div class="console-head">
           <div>
             <h3>多图上传区</h3>
@@ -35,7 +35,7 @@
           @drop.prevent="handleDrop"
         >
           <el-icon><UploadFilled /></el-icon>
-          <strong>点击选择或拖拽多张图片</strong>
+          <strong>导入同一患者阴道镜图像</strong>
           <span>支持 jpg/jpeg/png，单图不超过 {{ maxSizeMb }}MB</span>
           <input
             ref="fileInput"
@@ -81,6 +81,10 @@
           </el-button>
         </div>
 
+        <div class="process-strip" aria-label="AI筛查流程">
+          <span v-for="step in workflowSteps" :key="step" class="process-step">{{ step }}</span>
+        </div>
+
         <div v-if="!result && !isInferring" class="empty-result">
           <el-icon><DataAnalysis /></el-icon>
           <strong>等待上传图像并启动筛查</strong>
@@ -95,6 +99,7 @@
           <div>
             <p class="eyebrow">Diagnosis conclusion</p>
             <h2>{{ diagnosisText }}</h2>
+            <div v-if="isAbnormal" class="clinical-alert">建议结合阴道镜所见、HPV/TCT 结果与病理活检进一步确认。</div>
             <p>{{ isAbnormal ? '建议结合临床信息并进一步活检确认。' : '建议结合临床检查与随访策略综合判断。' }}</p>
             <div class="report-actions">
               <el-button type="primary" plain :icon="Download" @click="exportTxt">导出TXT</el-button>
@@ -168,6 +173,7 @@ const props = defineProps({
 })
 
 const maxSizeMb = 10
+const workflowSteps = ['图像校验', '特征提取', '多图融合', '结果生成']
 const selectedImages = ref([])
 const patientForm = reactive({
   name: '',
@@ -552,7 +558,9 @@ function formatSeconds(value) {
 .content-card {
   border: 1px solid #e6ebf2;
   border-radius: 8px;
-  background: #fff;
+  background:
+    linear-gradient(90deg, rgba(45, 140, 240, .07), transparent 38%),
+    #fff;
   box-shadow: 0 2px 8px rgba(23, 35, 61, 0.04);
   padding: 20px;
 }
@@ -583,7 +591,10 @@ function formatSeconds(value) {
 .image-console {
   overflow: hidden;
   border-radius: 8px;
-  background: #0b1622;
+  border: 1px solid rgba(121, 195, 236, .18);
+  background:
+    linear-gradient(180deg, rgba(41, 86, 122, .35), transparent 36%),
+    #07111b;
   color: #e8f4fb;
   box-shadow: 0 14px 34px rgba(11, 22, 34, 0.22);
 }
@@ -628,6 +639,7 @@ function formatSeconds(value) {
     #07111b;
   cursor: pointer;
   text-align: center;
+  transition: border-color .16s ease, transform .16s ease, background .16s ease;
 }
 
 .upload-console .el-icon {
@@ -642,6 +654,7 @@ function formatSeconds(value) {
 .upload-console.active,
 .upload-console:hover {
   border-color: #79c3ec;
+  transform: translateY(-1px);
 }
 
 .upload-console.disabled {
@@ -750,10 +763,30 @@ function formatSeconds(value) {
   border: 1px solid #e6ebf2;
   border-radius: 8px;
   background: #fff;
+  overflow: hidden;
+}
+
+.process-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(110px, 1fr));
+  gap: 8px;
+  padding: 0 18px 18px;
+}
+
+.process-step {
+  min-height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #dcebf8;
+  border-radius: 8px;
+  background: #f7fbff;
+  color: #315a82;
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .empty-result {
-  min-height: 360px;
+  min-height: 330px;
   display: grid;
   place-items: center;
   align-content: center;
@@ -774,13 +807,28 @@ function formatSeconds(value) {
   margin: 0 18px 18px;
   border-left: 6px solid #2d8cf0;
   border-radius: 8px;
-  background: #f8fbff;
+  background:
+    linear-gradient(135deg, rgba(45, 140, 240, .10), transparent 45%),
+    #f8fbff;
   padding: 22px;
 }
 
 .result-report.abnormal {
   border-left-color: #f9735b;
-  background: #fff7f3;
+  background:
+    linear-gradient(135deg, rgba(249, 115, 91, .14), transparent 48%),
+    #fff7f3;
+}
+
+.clinical-alert {
+  margin-top: 14px;
+  border: 1px solid #ffd1c4;
+  border-radius: 8px;
+  background: #fff1ec;
+  color: #b8432a;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 .eyebrow {
@@ -877,14 +925,16 @@ function formatSeconds(value) {
   }
 
   .patient-form,
-  .result-metrics {
+  .result-metrics,
+  .process-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 720px) {
   .patient-form,
-  .result-metrics {
+  .result-metrics,
+  .process-strip {
     grid-template-columns: 1fr;
   }
 }

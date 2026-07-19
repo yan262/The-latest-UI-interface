@@ -1,305 +1,428 @@
-● ---
-  IARCImageBankColpo 阴道镜宫颈病变筛查 — 完整方案
-
-  项目结构（共 2,585 行代码）
-
-  E:\My_dataset\cervical_screening_project\                                                                                                                                                                 
-  ├── config.py          # 全局配置（174行）
-  ├── dataset.py         # 数据集加载/划分/增强（408行）
-  ├── model.py           # Swin + 多图融合模型（409行）
-  ├── train.py           # 训练/验证/交叉验证（673行）
-  ├── evaluate.py        # 评估/ROC/混淆矩阵/临床报告（510行）
-  ├── inference.py       # 推理预测（406行）
-  └── output/            # 自动生成的输出目录
-      ├── checkpoints/   # 模型权重
-      ├── logs/          # TensorBoard 日志
-      └── results/       # 评估结果
-
-  ---
-  1. 数据集预处理完整方案
-
-  1.1 数据读取与患者分组逻辑 (dataset.py:20-55)
-
-  数据集物理结构为按 Normal/、LSIL/、HSIL/、Cancer/ 四类分子文件夹，每个子文件夹内按 Case NNN 命名存放每位患者的 3~4 张阴道镜图像。collect_patient_samples() 遍历四个类别目录，将同一位患者（同一 Case NNN
-  文件夹）的所有图像路径归并为一个样本：
-
-  # 核心数据结构
-  patient_samples = [{
-      "patient_id": "Case 001",
-      "label": 0,  # Normal
-      "image_paths": [".../AAAW1.jpg", ".../AAAW2.jpg", ".../AAAW3.jpg", ".../AAAW4.jpg"],
-      "original_category": "Normal"
-  }, ...]
-
-  已验证：共 200 位患者，Normal=99，Abnormal=101（LSIL 25 + HSIL 51 + Cancer 25）。
-
-  1.2 标签映射规则 (config.py:35-38)
-
-  CATEGORY_TO_LABEL = {
-      "Normal": 0,    # 正常
-      "LSIL":   1,    # 低度鳞状上皮内病变 → Abnormal
-      "HSIL":   1,    # 高度鳞状上皮内病变 → Abnormal
-      "Cancer": 1,    # 宫颈癌 → Abnormal
-  }
-
-  临床依据：LSIL、HSIL 和宫颈癌在临床筛查路径中均需转诊阴道镜/活检，因此统一归为 Abnormal（筛查阳性），符合宫颈癌筛查"不遗漏任何癌前病变"的临床优先级原则。
-
-  1.3 医学影像专用数据增强 (dataset.py:83-143)
-
-  针对阴道镜图像的特殊性（醋酸白染色、碘染色颜色具有诊断意义），设计了保守型数据增强策略：
-
-  ┌─────────────────────────┬───────────────────┬────────────────────────────────────────┐
-  │        增强操作         │       参数        │              临床适配理由              │
-  ├─────────────────────────┼───────────────────┼────────────────────────────────────────┤
-  │ RandomHorizontalFlip    │ p=0.5             │ 模拟不同体位/镜面反射                  │
-  ├─────────────────────────┼───────────────────┼────────────────────────────────────────┤
-  │ RandomVerticalFlip      │ p=0.3             │ 不同探头角度                           │
-  ├─────────────────────────┼───────────────────┼────────────────────────────────────────┤
-  │ RandomRotation          │ ±15°              │ 模拟探头微调，不超过病灶形态可辨识范围 │
-  ├─────────────────────────┼───────────────────┼────────────────────────────────────────┤
-  │ ColorJitter(brightness) │ ±0.15             │ 不同光源强度，保守避免掩盖醋酸白       │
-  ├─────────────────────────┼───────────────────┼────────────────────────────────────────┤
-  │ ColorJitter(contrast)   │ ±0.15             │ 图像对比度变化                         │
-  ├─────────────────────────┼───────────────────┼────────────────────────────────────────┤
-  │ ColorJitter(saturation) │ ±0.10             │ 极保守，醋酸白饱和度有诊断价值         │
-  ├─────────────────────────┼───────────────────┼────────────────────────────────────────┤
-  │ ColorJitter(hue)        │ ±0.02             │ 极保守，色调变化会改变染色颜色特征     │
-  ├─────────────────────────┼───────────────────┼────────────────────────────────────────┤
-  │ RandomAffine            │ 平移5% + 缩放±5%  │ 小幅几何变换                           │
-  ├─────────────────────────┼───────────────────┼────────────────────────────────────────┤
-  │ 归一化                  │ ImageNet mean/std │ 与 Swin 预训练权重对齐                 │
-  └─────────────────────────┴───────────────────┴────────────────────────────────────────┘
-
-  关键设计决策：不使用 RandomErasing（可能抹除小病灶区域）、不使用 GaussianBlur（可能模糊病灶边界）、不使用强色彩变换（醋酸白染色是 HSIL 诊断关键特征）。
-
-  1.4 数据集划分规则 (dataset.py:62-78)
-
-  严格按患者 ID 划分，禁止同患者图像跨集泄露。划分逻辑位于 split_patients()：
-
-  # 整体打乱患者列表 → 按比例切分（7:2:1）→ 各子集中的患者无重叠
-  random.shuffle(shuffled)  # seed=42
-  train = shuffled[:140]    # 70%
-  val   = shuffled[140:179] # 20% (实际为 39 例)
-  test  = shuffled[179:]    # 10% (实际为 21 例)
-
-  验证结果：训练=140 患者，验证=39 患者，测试=21 患者，患者 ID 无交集。
-
-  1.5 小样本平衡策略 (dataset.py:191-200)
-
-  采用 WeightedRandomSampler 处理潜在的类别不平衡：
-
-  class_weights = {
-      0: 1.0 / n_normal,   # 正常类权重
-      1: 1.0 / n_abnormal, # 异常类权重
-  }
-  sampler = WeightedRandomSampler(weights, num_samples=len(train_labels), replacement=True)
-
-  当前数据 Normal:Abnormal ≈ 99:101 ≈ 1:1，相对平衡。若数据分布偏移，pos_weight 可在 config.py 中调整以强化异常召回：
-
-  POS_WEIGHT = 1.0   # 平衡时建议 1.0；需要更高灵敏度时调至 1.2~1.5
-
-  ---
-  2. Swin Transformer 多图融合患者级二分类模型 (model.py)
-
-  2.1 整体架构
-
-  输入 [B, M, 3, 224, 224]
-      │
-      ▼
-  ┌─────────────────────────────┐
-  │  Swin-T Backbone (共享权重)  │  ← ImageNet 预训练 + 微调
-  │  output: [B×M, 768]         │
-  └─────────────────────────────┘
-      │ reshape → [B, M, 768]
-      ▼
-  ┌─────────────────────────────┐
-  │  多图注意力融合 (Attention)   │  ← 可学习权重 + mask padding
-  │  output: [B, 768]           │
-  └─────────────────────────────┘
-      │
-      ▼
-  ┌─────────────────────────────┐
-  │  分类头 MLP (2层 + Dropout)  │
-  │  768 → 384 → 192 → 1        │
-  │  output: [B, 1] (logit)     │
-  └─────────────────────────────┘
-
-  2.2 Swin Transformer 骨干 (model.py:219-259)
-
-  backbone = swin_transformer.swin_t(weights=Swin_T_Weights.IMAGENET1K_V1)
-  backbone.head = nn.Identity()  # 移除分类头，保留 768 维特征
-
-  - 参数量：27.99M（Swin-T），适合 200 例小样本
-  - drop_path_rate=0.1（高于默认 0.0），增强正则化
-  - 骨干学习率 = 基学习率 × 0.1（微调策略）
-
-  2.3 注意力融合模块 (model.py:36-106)
-
-  推荐方案：多头自注意力池化（Attention Fusion），而非简单的 mean/max pooling。
-
-  核心设计：
-
-  class AttentionFusion(nn.Module):
-      """
-      1. 将 M 张图像特征投影到低维空间 [B, M, 128]
-      2. 计算每张图像的注意力分数 [B, M]
-      3. mask padding 位置 → softmax 归一化
-      4. 加权求和 → [B, 768] 患者级特征
-      """
-      def forward(self, features, mask):
-          hidden = GELU(fc1(features))       # [B, M, 768] → [B, M, 128]
-          scores = fc2(hidden).squeeze(-1)    # [B, M, 128] → [B, M]
-          scores = scores.masked_fill(~mask, -inf)  # padding 帧权重→0
-          attn_weights = softmax(scores, dim=-1)    # 归一化
-          fused = bmm(attn_weights, LayerNorm(features))  # 加权融合
-          return fused, attn_weights
-
-  选择注意力的理由：
-  - 不同模态图像（生理盐水/醋酸白/绿光/碘染色）对诊断的贡献不同
-  - 醋酸白染色帧对 HSIL 检出最敏感，模型可自动学习更高权重
-  - 注意力权重天然提供临床可解释性：展示哪些图像帧对决策贡献最大
-  - 对比 mean pooling：不会被低质量/模糊帧稀释特征
-
-  2.4 分类头与正则化 (model.py:191-207)
-
-  Sequential(
-      Linear(768 → 384) → LayerNorm → GELU → Dropout(0.5)  →
-      Linear(384 → 192) → LayerNorm → GELU → Dropout(0.4)  →
-      Linear(192 → 1)                                       # logit, 配合 BCEWithLogitsLoss
-  )
-
-  小样本防过拟合设计：
-  - 双层 Dropout（0.5 / 0.4），比常规分类头更激进
-  - LayerNorm 稳定梯度
-  - Kaiming 初始化
-  - 差异化学习率（骨干 1e-5 vs 分类头 1e-4）
-
-  ---
-  3. 完整训练配置 (train.py)
-
-  3.1 损失函数
-
-  criterion = BCEWithLogitsLoss(pos_weight=torch.tensor([1.0]))
-
-  - pos_weight 调节异常类惩罚权重（当前数据平衡，设为 1.0）
-  - 如需强化灵敏度（减少假阴性），调至 1.2~1.5
-  - 配合 sigmoid 输出，数值稳定
-
-  3.2 优化器与调度器
-
-  ┌────────────┬─────────────────────────────────┬─────────────────────────────────────────┐
-  │    组件    │              配置               │                适配理由                 │
-  ├────────────┼─────────────────────────────────┼─────────────────────────────────────────┤
-  │ 优化器     │ AdamW (β₁=0.9, β₂=0.999)        │ 权重衰减与学习率解耦                    │
-  ├────────────┼─────────────────────────────────┼─────────────────────────────────────────┤
-  │ 基学习率   │ 1e-4 (分类头) / 1e-5 (骨干)     │ 预训练骨干用更小 lr                     │
-  ├────────────┼─────────────────────────────────┼─────────────────────────────────────────┤
-  │ 权重衰减   │ 1e-4                            │ L2 正则化                               │
-  ├────────────┼─────────────────────────────────┼─────────────────────────────────────────┤
-  │ 调度器     │ CosineAnnealing + Linear Warmup │ 前 5 轮线性预热，后余弦衰减至 1e-7      │
-  ├────────────┼─────────────────────────────────┼─────────────────────────────────────────┤
-  │ Batch Size │ 4（患者数）                     │ 小 batch 增加梯度噪声，有助于小样本泛化 │
-  ├────────────┼─────────────────────────────────┼─────────────────────────────────────────┤
-  │ Epochs     │ 80                              │ 配合早停，实际约 30-50 轮收敛           │
-  ├────────────┼─────────────────────────────────┼─────────────────────────────────────────┤
-  │ 混合精度   │ AMP (GradScaler)                │ 节省显存，加速训练                      │
-  ├────────────┼─────────────────────────────────┼─────────────────────────────────────────┤
-  │ 梯度裁剪   │ max_norm=1.0                    │ 防止梯度爆炸                            │
-  └────────────┴─────────────────────────────────┴─────────────────────────────────────────┘
-
-  3.3 正则化手段
-
-  # 1. Dropout (分类头)
-  Dropout(0.5) / Dropout(0.4)
-
-  # 2. 权重衰减
-  weight_decay=1e-4 (AdamW)
-
-  # 3. 随机深度 (Swin 内部)
-  drop_path_rate=0.1
-
-  # 4. 早停
-  EarlyStopping(patience=15, min_delta=0.001, monitor='val_auc')
-
-  # 5. K 折患者级交叉验证
-  python train.py --mode kfold --k 5
-
-  ---
-  4. 评估指标 (evaluate.py)
-
-  4.1 医学筛查专用指标
-
-  metrics = {
-      "accuracy":    (TP+TN)/(TP+TN+FP+FN),
-      "precision":   TP/(TP+FP),           # 阳性预测值 PPV
-      "recall":      TP/(TP+FN),           # 灵敏度/检出率
-      "sensitivity": TP/(TP+FN),           # = Recall
-      "specificity": TN/(TN+FP),           # 真阴性率
-      "f1":          2*P*R/(P+R),          # 精确率-召回率调和均值
-      "auc":         ROC 曲线下面积,        # 模型整体判别力
-  }
-
-  临床优先级：灵敏度（Recall）> 特异性 — 宫颈癌筛查宁可多召回（假阳性可转诊阴道镜复核），绝不能漏检（假阴性可能延误治疗）。
-
-  4.2 输出内容
-
-  - confusion_matrix.png — 带 TN/FP/FN/TP 标注的混淆矩阵图
-  - roc_curve.png — ROC 曲线 + 最佳阈值（约登指数）
-  - clinical_report.txt — 结构化临床报告，含假阴性清单（最关注）、假阳性清单、每患者预测详情
-  - results_*.json — 结构化数值结果
-
-  ---
-  5. 直接可运行的代码使用方式
-
-  cd E:\My_dataset\cervical_screening_project
-
-  # 标准训练
-  python train.py --mode train --device 0
-
-  # 5 折交叉验证
-  python train.py --mode kfold --k 5 --device 0
-
-  # 评估最佳模型
-  python evaluate.py --checkpoint output/checkpoints/best_model.pth --device 0
-
-  # 单患者推理
-  python inference.py --patient "E:\My_dataset\DataSet\IARCImageBankColpo\The categorized dataset\Normal\Case 001"
-
-  # 批量推理（整个类别文件夹）
-  python inference.py --batch "E:\My_dataset\DataSet\IARCImageBankColpo\The categorized dataset\Cancer"
-
-  ---
-  6. 额外优化建议
-
-  6.1 预训练微调策略
-
-  1. 分层解冻（推荐）：前 10 轮冻结 Swin 骨干，仅训练融合模块+分类头；之后全模型微调
-  2. ImageNet → 医学影像域适应：若有额外阴道镜公开数据集（如 Kaggle Cervical Cancer 竞赛数据），可先做中间域预训练
-  3. 自监督预训练：对 200 例 × 4 张 ≈ 800 张图像做 MoCo v3 / DINO 自监督预训练，弥补标注不足
-
-  6.2 迁移学习技巧
-
-  - Swin-T 在 ImageNet-21K 预训练权重优于 ImageNet-1K（若可用）
-  - 考虑冻结 Stage 1-2，仅微调 Stage 3-4（底层纹理特征通用，高层语义特征需要域适应）
-  - 使用 torchvision.models.swin_v2_t（Swin V2）可能有更好的训练稳定性
-
-  6.3 模型泛化提升
-
-  - 测试时增强（TTA）：推理时对每张图像做多尺度+水平翻转，平均概率后输出
-  - Mixup/CutMix 患者级：将两位患者的融合特征按比例混合（而非图像级混合）
-  - 知识蒸馏：用 Swin-B 作为教师模型，蒸馏到 Swin-T 学生模型
-  - 集成学习：训练 5 折交叉验证的 5 个模型，投票/平均输出
-
-  6.4 阴道镜图像特有优化
-
-  1. 模态感知融合：当前 4 种采集模态（生理盐水、醋酸白、绿光、碘染色）混在一起处理。可改进为：先在模型中加入模态类型编码（Modality Embedding），让注意力模块感知图像类型
-  2. 病灶区域注意力：在 Swin 特征提取后添加空间注意力分支，让模型关注转化区（Transformation Zone）区域——这是宫颈病变的起源部位
-  3. 时序建模：宫颈筛查中有"醋酸白随时间变化"的时序特征（醋酸白染色后随时间消退速度有诊断价值），可引入 LSTM/Transformer 时序编码器
-  4. 医学先验注入：将 HPV 状态（阳性/阴性）和 Swede 评分作为辅助特征与图像特征拼接
-  5. 类别不平衡长期方案：虽然当前数据平衡，但未来若扩展到多中心数据，建议使用 Focal Loss 替代 BCEWithLogitsLoss 处理极端不平衡
-
-  6.5 临床部署考虑
-
-  - 校准：使用 Platt Scaling 或 Isotonic Regression 校准输出概率，使概率值真实反映临床风险
-  - 两级筛查：模型输出概率 > 0.3 标记为"需复核"，> 0.7 标记为"高度可疑"，降低中间区间的不确定性
-  - 人机协作：高注意力权重的图像帧优先展示给临床医生，作为 AI 辅助决策依据
+宫颈癌阴道镜 AI 筛查系统说明文档
+更新时间：2026-07-19
+
+一、项目概述
+
+本项目是一套基于阴道镜多图像输入的宫颈癌 AI 辅助筛查系统，包含：
+
+1. 深度学习模型
+   - 模型结构：Swin Transformer + 多图融合
+   - 输入：单个患者 3-4 张阴道镜图像
+   - 输出：Normal / Abnormal 二分类结果
+   - 概率：Normal 概率、Abnormal 概率
+   - Abnormal 包含 LSIL、HSIL、Cancer 等异常或癌前/癌变类别
+
+2. FastAPI 后端
+   - 提供模型推理接口
+   - 支持多图 multipart/form-data 上传
+   - 返回预测标签、概率、推理耗时、模型状态
+   - 已加入基础认证、用户数据库、审计日志和部署安全修复
+
+3. Vue3 前端
+   - 技术栈：Vue3 + Element Plus + Tailwind CSS + ECharts
+   - 风格：医疗后台管理系统风格，浅蓝白色主视觉，适合科研演示和实验室展示
+   - 功能：登录、AI 智能筛查、筛查记录、患者档案、管理数据总览、用户管理、模型配置、系统日志、个人中心
+
+二、主要目录结构
+
+项目根目录：
+
+E:\My_dataset\cervical_screening_project
+
+核心文件：
+
+config.py                         训练与模型全局配置
+dataset.py                        阴道镜数据集读取、患者级划分、数据增强
+model.py                          Swin Transformer 多图融合模型
+train.py                          训练、验证、K 折交叉验证
+evaluate.py                       测试集评估、ROC、混淆矩阵、临床报告
+inference.py                      单患者/批量推理脚本
+output/checkpoints/               模型权重目录
+web_app/backend_server.py         FastAPI 后端服务
+web_app/requirements.txt          后端依赖
+web_app/vue_frontend/             Vue3 前端工程
+runtime/colposcreen.db            默认 SQLite 数据库位置，首次启动自动创建
+
+当前主要开发 worktree：
+
+E:\My_dataset\cervical_screening_project\.worktrees\frontend-logic-optimization
+
+三、模型任务定义
+
+数据组织方式：
+
+Normal  -> label 0
+LSIL    -> label 1
+HSIL    -> label 1
+Cancer  -> label 1
+
+即：
+
+Normal   = 正常宫颈
+Abnormal = 宫颈异常，建议结合临床信息进一步复核或活检
+
+模型输入为同一患者的多张阴道镜图像。训练和评估时按患者 ID 划分数据集，避免同一患者图像同时出现在训练集和测试集，降低数据泄漏风险。
+
+四、前端已完成功能
+
+1. 登录页面
+   - 医疗系统风格登录页
+   - 左侧使用阴道镜/医疗相关图片
+   - 标题保留为“基于阴道镜图像的宫颈癌筛查系统”
+   - 支持医生用户和系统管理员角色切换
+   - 支持验证码、记住登录状态、演示账号提示
+
+2. 医护工作台
+   - 今日筛查概览
+   - 异常占比、平均推理耗时、待处理异常统计
+   - 最近筛查记录
+   - 随访提醒
+   - 布局已优化，减少左右空白，适配宽屏
+
+3. AI 智能筛查
+   - 支持点击选择多张图片
+   - 支持拖拽上传
+   - 支持 jpg、jpeg、png 格式校验
+   - 支持单图大小限制
+   - 支持缩略图预览和放大查看
+   - 支持一键清空
+   - 支持开始 AI 诊断按钮状态控制
+   - 推理中显示加载状态，避免重复提交
+   - 结果区展示 Normal / Abnormal 概率和诊断结论
+   - 支持结果导出 txt
+
+4. 筛查记录
+   - 展示历史筛查记录
+   - 支持关键词、结果、日期筛选
+   - 支持查看详情、删除记录
+   - 右侧操作按钮已调整为同一行，避免上下错位
+
+5. 患者档案管理
+   - 支持新增患者
+   - 支持编辑、删除、查看详情
+   - 支持从患者档案进入筛查
+   - 行内操作已调整为同一行
+
+6. 用户管理
+   - 支持新增用户
+   - 新增用户时已补充密码和确认密码字段
+   - 支持编辑、停用、重置密码
+   - 行内操作已调整为同一行
+
+7. 系统管理页面
+   - 管理数据总览
+   - AI 模型配置
+   - 系统日志
+   - 个人中心
+   - 页面宽度和布局已优化，减少大面积空白
+
+8. 深色/浅色模式
+   - 顶部栏支持主题切换
+   - 用户偏好保存到浏览器本地
+
+五、后端已完成功能
+
+1. 推理接口
+
+接口：
+
+POST /api/predict
+
+请求方式：
+
+multipart/form-data
+
+字段：
+
+files: 多张图片文件
+
+返回示例：
+
+{
+  "label": "Abnormal",
+  "prediction": 1,
+  "normal_probability": 0.18,
+  "abnormal_probability": 0.82,
+  "inference_time": 0.82,
+  "image_count": 4
+}
+
+2. 模型状态接口
+
+GET /api/health
+GET /api/model_info
+
+用于前端顶部显示模型是否已连接、设备类型、模型文件名等状态。
+
+3. 认证接口
+
+POST /api/auth/login
+GET  /api/auth/me
+POST /api/auth/logout
+
+登录成功后返回 JWT token。前端后续请求携带：
+
+Authorization: Bearer <token>
+
+4. SQLite 用户数据库
+
+默认数据库路径：
+
+E:\My_dataset\cervical_screening_project\runtime\colposcreen.db
+
+首次启动会自动创建数据库和基础表。
+
+默认演示账号：
+
+医生用户：
+doctor / 123456
+
+系统管理员：
+admin / 123456
+
+5. 密码和安全
+
+已实现：
+
+- 密码使用 bcrypt 哈希保存
+- JWT 登录令牌
+- Token 缺失、错误、过期测试
+- 用户停用后旧 token 立即失效
+- 默认开发密钥启动警告
+- 默认演示密码启动警告
+- bcrypt 版本限制为 bcrypt<4，避免 passlib 兼容性噪声
+
+6. 审计日志
+
+已记录：
+
+- 登录成功
+- 登录失败
+- 登出
+
+审计表：
+
+audit_logs
+
+字段包括时间、用户、角色、模块、动作、状态、详情。
+
+7. 静态文件安全
+
+已修复早期风险：
+
+- 不再把整个 web_app 目录作为静态目录暴露
+- 只挂载 web_app/vue_frontend/dist
+- 不暴露 colposcreen.db
+- 不暴露 backend_server.py 等后端源码
+
+六、运行方式
+
+推荐使用两个终端分别启动后端和前端。
+
+终端 1：启动后端推理服务
+
+进入后端目录：
+
+cd E:\My_dataset\cervical_screening_project\.worktrees\frontend-logic-optimization\web_app
+
+安装后端依赖：
+
+python -m pip install -r requirements.txt
+
+启动方式一，开发调试：
+
+python backend_server.py
+
+启动方式二，部署/ASGI 方式：
+
+uvicorn backend_server:app --host 0.0.0.0 --port 8000
+
+后端地址：
+
+http://127.0.0.1:8000
+
+API 文档：
+
+http://127.0.0.1:8000/docs
+
+终端 2：启动前端页面
+
+进入前端目录：
+
+cd E:\My_dataset\cervical_screening_project\.worktrees\frontend-logic-optimization\web_app\vue_frontend
+
+安装前端依赖：
+
+npm install
+
+启动开发服务：
+
+npm run dev
+
+前端默认地址：
+
+http://127.0.0.1:5173
+
+如果 5173 被占用，Vite 可能自动切换到 5174，请以终端输出为准。
+
+七、生产构建方式
+
+进入前端目录：
+
+cd E:\My_dataset\cervical_screening_project\.worktrees\frontend-logic-optimization\web_app\vue_frontend
+
+构建：
+
+npm run build
+
+构建产物：
+
+web_app/vue_frontend/dist
+
+然后进入后端目录启动：
+
+cd E:\My_dataset\cervical_screening_project\.worktrees\frontend-logic-optimization\web_app
+uvicorn backend_server:app --host 0.0.0.0 --port 8000
+
+此时 FastAPI 会挂载 dist 目录，对外提供前端页面。
+
+八、模型接入说明
+
+1. 模型权重
+
+请将训练好的模型权重放在项目中约定的位置，例如：
+
+output/checkpoints/best_model_20260707_142105.pth
+
+或按 backend_server.py 中的模型路径配置修改为你的实际权重路径。
+
+2. 启动时加载模型
+
+当前后端已支持在 FastAPI lifespan 启动阶段自动加载模型。
+
+也就是说，使用以下命令启动时也会加载模型：
+
+uvicorn backend_server:app --host 0.0.0.0 --port 8000
+
+3. 测试时关闭模型加载
+
+认证和数据库测试不需要加载 PyTorch 模型，可通过参数或环境变量关闭：
+
+COLPOSCREEN_LOAD_MODEL_ON_STARTUP=false
+
+九、部署前环境变量建议
+
+生产或对外演示前，建议设置：
+
+COLPOSCREEN_SECRET_KEY
+COLPOSCREEN_DATABASE_PATH
+COLPOSCREEN_ADMIN_PASSWORD
+COLPOSCREEN_DOCTOR_PASSWORD
+
+PowerShell 示例：
+
+$env:COLPOSCREEN_SECRET_KEY="replace-with-a-long-random-secret"
+$env:COLPOSCREEN_DATABASE_PATH="E:\colposcreen-runtime\colposcreen.db"
+$env:COLPOSCREEN_ADMIN_PASSWORD="replace-the-admin-seed-password"
+$env:COLPOSCREEN_DOCTOR_PASSWORD="replace-the-doctor-seed-password"
+
+如果数据库中已经存在默认 admin / doctor 账号，并希望轮换为新的环境变量密码，可以临时设置：
+
+$env:COLPOSCREEN_ROTATE_SEED_PASSWORDS="true"
+
+启动一次后请关闭该变量，避免每次启动都重复重置密码。
+
+十、验证命令
+
+后端测试：
+
+cd E:\My_dataset\cervical_screening_project\.worktrees\frontend-logic-optimization\web_app
+python -m pytest tests/test_security.py tests/test_database.py tests/test_auth_api.py -q
+
+当前结果：
+
+25 passed
+
+前端测试：
+
+cd E:\My_dataset\cervical_screening_project\.worktrees\frontend-logic-optimization\web_app\vue_frontend
+npm.cmd test -- --run
+
+当前结果：
+
+113 passed
+
+前端构建：
+
+npm.cmd run build
+
+当前结果：
+
+构建通过，dist 产物正常生成。
+
+说明：
+
+构建时可能出现 @vueuse/core 的 Rollup 注释提示，这是上游依赖的 warning，不影响构建结果。
+
+十一、发送给别人时怎么打包
+
+如果对方需要继续开发：
+
+发送整个项目目录，至少包括：
+
+web_app/vue_frontend
+web_app/backend_server.py
+web_app/requirements.txt
+web_app/app_config.py
+web_app/database.py
+web_app/security.py
+web_app/auth_routes.py
+web_app/auth_schemas.py
+web_app/users_repository.py
+web_app/audit_repository.py
+model.py
+inference.py
+config.py
+output/checkpoints/你的模型权重.pth
+
+如果对方只看前端页面：
+
+先运行：
+
+cd web_app/vue_frontend
+npm run build
+
+然后发送：
+
+web_app/vue_frontend/dist
+
+但注意：只发送 dist 只能展示静态页面；上传图片和真实 AI 推理仍需要 FastAPI 后端和模型权重。
+
+十二、仍建议继续优化的部分
+
+1. 真正生产级用户体系
+   - 当前已有基础认证，但还没有完整的 token 黑名单、刷新 token、密码找回、首次登录强制改密等功能。
+
+2. 持久化业务数据
+   - 当前筛查记录、患者档案、用户管理等前端业务数据主要仍偏演示系统风格。
+   - 后续建议把患者、筛查记录、系统日志全部接入后端数据库。
+
+3. 模型配置后台化
+   - 当前模型配置页面偏前端演示。
+   - 后续可将模型路径、阈值、最少/最多图片数等配置写入后端配置表。
+
+4. 文件上传安全
+   - 可进一步增加 MIME 校验、图片解码校验、临时文件清理、上传限流。
+
+5. 临床报告导出
+   - 当前支持 txt 导出。
+   - 后续可扩展 PDF 报告、结构化 JSON 报告、带缩略图的筛查报告。
+
+6. 部署形态
+   - 可以继续补 Dockerfile、docker-compose、Nginx 反向代理、HTTPS 配置。
+
+十三、重要说明
+
+本系统定位为科研演示、算法验证和实验室展示工具。
+
+AI 输出只能作为辅助筛查参考，不能替代专业医生诊断。对于 Abnormal 结果，应结合临床信息、HPV/TCT、阴道镜医生判断及必要时病理活检进行综合评估。

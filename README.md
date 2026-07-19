@@ -156,14 +156,39 @@ python inference.py --batch "path/to/Abnormal"
 python inference.py --image "path/to/image.jpg" --threshold 0.7
 ```
 
-### 5. 启动 Web 推理服务
+### 5. 启动 Web 前后端（两个终端）
 
-```bash
-cd web_app
+前端页面和推理模型后端需要分别占用一个终端窗口。建议先启动后端，再启动前端。
+
+**终端 1：启动 FastAPI 推理模型后端**
+
+```powershell
+cd E:\My_dataset\cervical_screening_project\web_app
+conda activate 你的pytorch环境名
+pip install -r requirements.txt
 python backend_server.py
 ```
 
-浏览器访问 `http://localhost:8000`，支持拖拽上传、实时推理、注意力权重可视化和诊断报告导出。
+后端默认监听 `http://127.0.0.1:8000`，启动时会自动从 `output/checkpoints/` 加载最新可用的 `.pth` 权重。
+
+可用检查地址：
+- API 文档：`http://127.0.0.1:8000/docs`
+- 健康检查：`http://127.0.0.1:8000/api/health`
+- 模型信息：`http://127.0.0.1:8000/api/model_info`
+
+**终端 2：启动 Vue3 前端页面**
+
+```powershell
+cd E:\My_dataset\cervical_screening_project\.worktrees\frontend-logic-optimization\web_app\vue_frontend
+npm install
+npm run dev
+```
+
+前端默认运行在 `http://127.0.0.1:5173/`。如果端口被占用，Vite 可能自动切到 `5174`，以终端输出的地址为准。
+
+简单记法：
+- `8000` = FastAPI 推理模型后端
+- `5173/5174` = Vue3 前端页面
 
 ---
 

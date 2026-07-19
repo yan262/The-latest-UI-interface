@@ -260,6 +260,44 @@ describe('createAppStore', () => {
     expect(() => store.saveUser({ id: 'two', username: 'clinician', displayName: 'Two', role: 'doctor' })).toThrow('用户名已存在')
   })
 
+  it('generates an id when creating a user from a blank form id', () => {
+    const store = createAppStore(createMemoryStorage())
+
+    const saved = store.saveUser({
+      id: '',
+      username: 'Yantao',
+      displayName: 'yan',
+      role: 'doctor',
+      department: '内科',
+      enabled: true
+    })
+
+    expect(saved.id).toEqual(expect.any(String))
+    expect(saved.id).not.toBe('')
+    expect(store.users.value).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: saved.id, username: 'Yantao', displayName: 'yan' })
+    ]))
+  })
+
+  it('persists a new user password for later login validation', () => {
+    const store = createAppStore(createMemoryStorage())
+
+    const saved = store.saveUser({
+      username: 'doctor-li',
+      displayName: 'Li Doctor',
+      role: 'doctor',
+      department: 'Gynecology',
+      enabled: true,
+      password: 'li2026pwd'
+    })
+
+    expect(saved.password).toBe('li2026pwd')
+    expect(store.users.value.find((user) => user.id === saved.id)).toMatchObject({
+      username: 'doctor-li',
+      password: 'li2026pwd'
+    })
+  })
+
   it('sets and clears the one-time screening prefill', () => {
     const store = createAppStore(createMemoryStorage())
 

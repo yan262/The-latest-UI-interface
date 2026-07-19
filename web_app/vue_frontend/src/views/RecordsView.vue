@@ -27,7 +27,14 @@
           <el-table-column label="Abnormal 概率" min-width="126"><template #default="{ row }">{{ percent(row.abnormalProb) }}</template></el-table-column>
           <el-table-column label="推理耗时" min-width="106"><template #default="{ row }">{{ seconds(row.inferenceTime) }}</template></el-table-column>
           <el-table-column label="诊断时间" min-width="164"><template #default="{ row }">{{ formatDate(row.createdAt) }}</template></el-table-column>
-          <el-table-column label="操作" width="136" fixed="right"><template #default="{ row }"><el-button text type="primary" @click.stop="openRecord(row)">详情</el-button><el-button text type="danger" @click.stop="confirmDelete(row)">删除</el-button></template></el-table-column>
+          <el-table-column label="操作" width="156" fixed="right" align="center">
+            <template #default="{ row }">
+              <div class="record-row-actions" aria-label="筛查记录操作">
+                <el-button text type="primary" @click.stop="openRecord(row)">详情</el-button>
+                <el-button text type="danger" @click.stop="confirmDelete(row)">删除</el-button>
+              </div>
+            </template>
+          </el-table-column>
         </el-table>
         <div class="pagination-row"><span>第 {{ currentPage }} / {{ totalPages }} 页</span><el-pagination v-model:current-page="currentPage" :page-size="pageSize" :total="filteredRecords.length" layout="prev, pager, next" background /></div>
       </template>
@@ -121,7 +128,7 @@ function exportRecord(record) {
 </script>
 
 <style scoped>
-.records-view { width: 100%; max-width: none; margin: 0; display: grid; gap: 18px; }.records-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.records-heading p { margin: 0; color: #2d8cf0; font-size: 13px; font-weight: 800; }.records-heading h2 { margin: 4px 0 0; color: #17233d; font-size: 26px; font-weight: 800; }.records-actions, .filter-bar, .pagination-row { display: flex; align-items: center; gap: 10px; }.records-panel { min-width: 0; border: 1px solid #e0eaf2; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgba(23, 35, 61, .04); }.filter-bar { flex-wrap: wrap; padding: 14px; border-bottom: 1px solid #e6edf3; }.filter-bar :deep(.el-input) { width: 238px; }.filter-bar :deep(.el-select) { width: 138px; }.table-meta { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px 0; color: #718096; font-size: 12px; }.records-table { margin-top: 8px; }.records-table :deep(.el-table__row) { cursor: pointer; }.pagination-row { justify-content: space-between; padding: 14px; color: #718096; font-size: 12px; }.records-table strong { color: #24364b; }.records-panel :deep(.el-empty) { padding: 44px 0; }
+.records-view { width: 100%; max-width: none; margin: 0; display: grid; gap: 18px; }.records-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.records-heading p { margin: 0; color: #2d8cf0; font-size: 13px; font-weight: 800; }.records-heading h2 { margin: 4px 0 0; color: #17233d; font-size: 26px; font-weight: 800; }.records-actions, .filter-bar, .pagination-row { display: flex; align-items: center; gap: 10px; }.records-panel { min-width: 0; border: 1px solid #e0eaf2; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgba(23, 35, 61, .04); }.filter-bar { flex-wrap: wrap; padding: 14px; border-bottom: 1px solid #e6edf3; }.filter-bar :deep(.el-input) { width: 238px; }.filter-bar :deep(.el-select) { width: 138px; }.table-meta { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px 0; color: #718096; font-size: 12px; }.records-table { margin-top: 8px; }.records-table :deep(.el-table__row) { cursor: pointer; }.record-row-actions { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; }.record-row-actions :deep(.el-button) { margin-left: 0; padding: 0 4px; }.pagination-row { justify-content: space-between; padding: 14px; color: #718096; font-size: 12px; }.records-table strong { color: #24364b; }.records-panel :deep(.el-empty) { padding: 44px 0; }
 :global(.dark) .records-heading h2, :global(.dark) .records-table strong { color: #f4f8fc; }:global(.dark) .records-panel { border-color: #2a4056; background: #142131; }:global(.dark) .filter-bar { border-color: #27394f; }
 @media (max-width: 720px) { .records-heading { align-items: flex-start; flex-direction: column; }.filter-bar { align-items: stretch; }.filter-bar :deep(.el-input), .filter-bar :deep(.el-select), .filter-bar :deep(.el-date-editor) { width: 100%; }.pagination-row { align-items: flex-start; flex-direction: column; } }
 </style>

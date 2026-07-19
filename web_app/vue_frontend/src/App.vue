@@ -15,6 +15,7 @@
         <AppTopbar
           :collapsed="sidebarCollapsed"
           :is-dark="isDark"
+          :model-health="modelInfo"
           :model-online="Boolean(modelInfo)"
           :page-title="pageTitle"
           :profile="profile"

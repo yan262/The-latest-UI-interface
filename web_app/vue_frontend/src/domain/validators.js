@@ -34,7 +34,8 @@ export function validateLogin(form = {}, captcha = '', users = null) {
     return error('role', '选择的登录角色与账号不匹配')
   }
   const user = findLoginUser(username, role, users)
-  const expectedPassword = Array.isArray(users) ? (user ? '123456' : undefined) : DEMO_CREDENTIALS[username]
+  const userPassword = String(user?.password ?? '123456')
+  const expectedPassword = Array.isArray(users) ? (user ? userPassword : undefined) : DEMO_CREDENTIALS[username]
   if (expectedPassword !== password) return error('password', '账号或密码错误')
   if (enteredCaptcha.toLowerCase() !== String(captcha).trim().toLowerCase()) {
     return error('captcha', '验证码错误')

@@ -316,7 +316,7 @@ export function createAppStore(storage) {
   }
 
   function saveUser(input = {}) {
-    const id = input.id ?? createId()
+    const id = String(input.id ?? '').trim() || createId()
     const username = String(input.username ?? '').trim()
     if (users.value.some((user) => user.id !== id && normalized(user.username) === normalized(username))) {
       throw new Error(DUPLICATE_USERNAME)

@@ -41,6 +41,19 @@ describe('domain behavior', () => {
     })
   })
 
+  it('uses the saved password for enabled users from the user directory', () => {
+    const users = [{ id: 'user-doctor-new', username: 'doctor-li', role: 'doctor', enabled: true, password: 'li2026pwd' }]
+
+    expect(validateLogin({ username: 'doctor-li', password: 'li2026pwd', captcha: '8A5K', role: 'doctor', agree: true }, '8A5K', users)).toEqual({
+      valid: true,
+      user: users[0]
+    })
+    expect(validateLogin({ username: 'doctor-li', password: '123456', captcha: '8A5K', role: 'doctor', agree: true }, '8A5K', users)).toEqual({
+      field: 'password',
+      message: '账号或密码错误'
+    })
+  })
+
   it('rejects disabled users from the user directory', () => {
     const users = [{ id: 'user-admin', username: 'admin', role: 'admin', enabled: false }]
 

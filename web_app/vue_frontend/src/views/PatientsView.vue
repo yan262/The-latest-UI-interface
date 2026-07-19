@@ -26,12 +26,14 @@
           <el-table-column label="联系电话" min-width="128"><template #default="{ row }">{{ row.phone || '-' }}</template></el-table-column>
           <el-table-column label="随访状态" width="106"><template #default="{ row }"><el-tag size="small" :type="statusType(row.followUpStatus)">{{ statusLabel(row.followUpStatus) }}</el-tag></template></el-table-column>
           <el-table-column label="筛查记录" width="96"><template #default="{ row }">{{ recordCount(row.id) }}</template></el-table-column>
-          <el-table-column label="操作" width="210" fixed="right">
+          <el-table-column label="操作" width="252" fixed="right" align="center">
             <template #default="{ row }">
-              <el-button text type="primary" @click.stop="startScreening(row)">筛查</el-button>
-              <el-button text @click.stop="openDetail(row)">详情</el-button>
-              <el-button text @click.stop="openEdit(row)">编辑</el-button>
-              <el-button text type="danger" @click.stop="confirmDelete(row)">删除</el-button>
+              <div class="patient-row-actions" aria-label="患者档案操作">
+                <el-button text type="primary" @click.stop="startScreening(row)">筛查</el-button>
+                <el-button text @click.stop="openDetail(row)">详情</el-button>
+                <el-button text @click.stop="openEdit(row)">编辑</el-button>
+                <el-button text type="danger" @click.stop="confirmDelete(row)">删除</el-button>
+              </div>
             </template>
           </el-table-column>
         </el-table>
@@ -141,7 +143,7 @@ async function confirmDelete(patient) {
 
 <style scoped>
 .patients-view { width: 100%; max-width: none; margin: 0; display: grid; gap: 18px; }.patients-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }.patients-heading p { margin: 0; color: #2d8cf0; font-size: 13px; font-weight: 800; }.patients-heading h2 { margin: 4px 0 0; color: #17233d; font-size: 26px; font-weight: 800; }
-.patients-panel { min-width: 0; border: 1px solid #e0eaf2; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgba(23, 35, 61, .04); }.filter-bar, .pagination-row { display: flex; align-items: center; gap: 10px; }.filter-bar { flex-wrap: wrap; padding: 14px; border-bottom: 1px solid #e6edf3; }.filter-bar :deep(.el-input) { width: 238px; }.filter-bar :deep(.el-select) { width: 138px; }.table-meta { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px 0; color: #718096; font-size: 12px; }.patients-table { margin-top: 8px; }.patients-table :deep(.el-table__row) { cursor: pointer; }.patients-table strong { color: #24364b; }.pagination-row { justify-content: space-between; padding: 14px; color: #718096; font-size: 12px; }.patients-panel :deep(.el-empty) { padding: 44px 0; }
+.patients-panel { min-width: 0; border: 1px solid #e0eaf2; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgba(23, 35, 61, .04); }.filter-bar, .pagination-row { display: flex; align-items: center; gap: 10px; }.filter-bar { flex-wrap: wrap; padding: 14px; border-bottom: 1px solid #e6edf3; }.filter-bar :deep(.el-input) { width: 238px; }.filter-bar :deep(.el-select) { width: 138px; }.table-meta { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px 0; color: #718096; font-size: 12px; }.patients-table { margin-top: 8px; }.patients-table :deep(.el-table__row) { cursor: pointer; }.patient-row-actions { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }.patient-row-actions :deep(.el-button) { margin-left: 0; padding: 0 3px; }.patients-table strong { color: #24364b; }.pagination-row { justify-content: space-between; padding: 14px; color: #718096; font-size: 12px; }.patients-panel :deep(.el-empty) { padding: 44px 0; }
 :global(.dark) .patients-heading h2, :global(.dark) .patients-table strong { color: #f4f8fc; }:global(.dark) .patients-panel { border-color: #2a4056; background: #142131; }:global(.dark) .filter-bar { border-color: #27394f; }
 @media (max-width: 720px) { .patients-heading { align-items: flex-start; flex-direction: column; }.filter-bar { align-items: stretch; }.filter-bar :deep(.el-input), .filter-bar :deep(.el-select) { width: 100%; }.pagination-row { align-items: flex-start; flex-direction: column; } }
 </style>

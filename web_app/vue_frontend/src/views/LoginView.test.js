@@ -63,6 +63,15 @@ afterEach(() => {
 })
 
 describe('LoginView', () => {
+  it('renders the local colposcope visual with a complete system title', () => {
+    const wrapper = mountLoginView()
+
+    const heroImage = wrapper.find('.login-hero-image')
+    expect(heroImage.exists()).toBe(true)
+    expect(heroImage.attributes('alt')).toBe('阴道镜筛查设备')
+    expect(wrapper.find('.hero-copy h1').text()).toBe('基于阴道镜图像的宫颈癌筛查系统')
+  })
+
   it('clears a stale role mismatch when the username is corrected', async () => {
     const frames = controlAnimationFrames()
     const wrapper = mountLoginView()

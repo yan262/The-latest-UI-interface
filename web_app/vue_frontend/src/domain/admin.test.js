@@ -39,6 +39,16 @@ describe('administrator domain rules', () => {
     expect(validateUser({ id: 'admin', username: ' admin ', displayName: 'System Admin', role: 'admin', department: 'Operations', enabled: true }, users)).toEqual({ valid: true, value: expect.objectContaining({ username: 'admin' }) })
   })
 
+  it('requires an initial password when creating a user', () => {
+    expect(validateAdminUserSave({ username: 'new-doctor', displayName: 'New Doctor', role: 'doctor', department: 'Gynecology', enabled: true }, users)).toMatchObject({ field: 'password' })
+    expect(validateAdminUserSave({ username: 'new-doctor', displayName: 'New Doctor', role: 'doctor', department: 'Gynecology', enabled: true, password: '12345', confirmPassword: '12345' }, users)).toMatchObject({ field: 'password' })
+    expect(validateAdminUserSave({ username: 'new-doctor', displayName: 'New Doctor', role: 'doctor', department: 'Gynecology', enabled: true, password: 'doctor2026', confirmPassword: 'wrong2026' }, users)).toMatchObject({ field: 'confirmPassword' })
+    expect(validateAdminUserSave({ username: 'new-doctor', displayName: 'New Doctor', role: 'doctor', department: 'Gynecology', enabled: true, password: 'doctor2026', confirmPassword: 'doctor2026' }, users)).toEqual({
+      valid: true,
+      value: expect.objectContaining({ username: 'new-doctor', password: 'doctor2026' })
+    })
+  })
+
   it('rejects saving the current administrator as disabled', () => {
     expect(validateAdminUserSave(
       { id: 'admin', username: 'Admin', displayName: 'System Admin', role: 'admin', department: 'Operations', enabled: false },

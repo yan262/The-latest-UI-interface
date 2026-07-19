@@ -11,9 +11,18 @@
     </div>
 
     <div class="topbar-actions">
-      <el-tag :type="modelOnline ? 'success' : 'info'" effect="light">
-        {{ modelOnline ? '模型服务在线' : '模型服务待连接' }}
-      </el-tag>
+      <div
+        class="model-status-pill"
+        :class="{ online: modelOnline }"
+        :aria-label="`推理模型状态：${modelStatusText}`"
+      >
+        <span class="status-dot" aria-hidden="true"></span>
+        <span>{{ modelStatusText }}</span>
+        <small v-if="modelOnline">{{ modelDeviceLabel }}</small>
+      </div>
+      <span v-if="modelOnline && modelCheckpointName" class="model-status-detail" :title="modelCheckpointName">
+        {{ modelCheckpointName }}
+      </span>
       <el-tooltip :content="isDark ? '切换至浅色主题' : '切换至深色主题'" placement="bottom">
         <el-button :icon="isDark ? Sunny : Moon" circle aria-label="切换主题" @click="$emit('toggle-theme')" />
       </el-tooltip>
@@ -37,11 +46,13 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { Expand, Fold, Moon, QuestionFilled, Sunny } from '@element-plus/icons-vue'
 
-defineProps({
+const props = defineProps({
   collapsed: Boolean,
   isDark: Boolean,
+  modelHealth: { type: Object, default: null },
   modelOnline: Boolean,
   pageTitle: { type: String, required: true },
   profile: { type: Object, default: null },
@@ -49,4 +60,13 @@ defineProps({
 })
 
 defineEmits(['logout', 'navigate', 'show-help', 'toggle-sidebar', 'toggle-theme'])
+
+const modelCheckpointName = computed(() => props.modelHealth?.checkpoint_name ?? '')
+const modelDeviceLabel = computed(() => {
+  const device = String(props.modelHealth?.inference_device ?? '').toLowerCase()
+  if (device.includes('cuda')) return 'CUDA'
+  if (device.includes('cpu')) return 'CPU'
+  return 'READY'
+})
+const modelStatusText = computed(() => (props.modelOnline ? '模型已连接' : '后端未启动'))
 </script>

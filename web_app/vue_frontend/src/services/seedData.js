@@ -48,6 +48,7 @@ export function createSeedData() {
         displayName: 'System Admin',
         role: 'admin',
         department: 'Administration',
+        password: '123456',
         enabled: true,
         createdAt: '2026-07-01T08:00:00.000Z',
         lastLoginAt: null
@@ -58,6 +59,7 @@ export function createSeedData() {
         displayName: 'Screening Doctor',
         role: 'doctor',
         department: 'Gynecology',
+        password: '123456',
         enabled: true,
         createdAt: '2026-07-01T08:00:00.000Z',
         lastLoginAt: null
