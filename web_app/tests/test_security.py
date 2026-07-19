@@ -3,7 +3,7 @@ from datetime import timedelta
 import pytest
 from jose import JWTError
 
-from app_config import AppSettings
+from app_config import AppSettings, get_settings
 from security import create_access_token, decode_access_token, hash_password, verify_password
 
 
@@ -38,3 +38,12 @@ def test_access_token_rejects_wrong_secret():
 
     with pytest.raises(JWTError):
         decode_access_token(token, settings=AppSettings(secret_key="second-secret"))
+
+
+def test_get_settings_warns_when_default_development_secret_is_active(monkeypatch):
+    monkeypatch.delenv("COLPOSCREEN_SECRET_KEY", raising=False)
+
+    with pytest.warns(RuntimeWarning, match="development JWT secret"):
+        settings = get_settings()
+
+    assert settings.secret_key == AppSettings.secret_key

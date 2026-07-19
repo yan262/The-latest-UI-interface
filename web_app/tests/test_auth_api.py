@@ -4,9 +4,10 @@ import sys
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-
+from app_config import AppSettings
 from backend_server import create_app
-from database import connect_database, initialize_database
+from database import connect_database
+from security import create_access_token
 from users_repository import UserRepository
 
 
@@ -15,11 +16,7 @@ WEB_APP_DIR = Path(__file__).resolve().parents[1]
 
 
 def make_client():
-    initialize_database(DATABASE_PATH)
-    with connect_database(DATABASE_PATH) as connection:
-        UserRepository(connection).set_enabled("user-doctor", True)
-    app = create_app(database_path=DATABASE_PATH, load_static=False)
-    return TestClient(app)
+    return TestClient(create_app(database_path=DATABASE_PATH, load_static=False))
 
 
 def login(client, username="admin", password="123456", role="admin"):
@@ -71,57 +68,100 @@ def test_create_app_registers_inference_routes_without_loading_ml_runtime():
 
 
 def test_login_accepts_seeded_admin_and_me_returns_user():
-    client = make_client()
+    with make_client() as client:
+        response = login(client)
 
-    response = login(client)
+        assert response.status_code == 200
+        body = response.json()
+        assert body["token_type"] == "bearer"
+        assert body["access_token"]
+        assert body["user"] == {
+            "id": "user-admin",
+            "username": "admin",
+            "displayName": "System Admin",
+            "role": "admin",
+            "department": "Administration",
+            "enabled": True,
+        }
 
-    assert response.status_code == 200
-    body = response.json()
-    assert body["token_type"] == "bearer"
-    assert body["access_token"]
-    assert body["user"] == {
-        "id": "user-admin",
-        "username": "admin",
-        "displayName": "System Admin",
-        "role": "admin",
-        "department": "Administration",
-        "enabled": True,
-    }
+        me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"})
 
-    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"})
-
-    assert me.status_code == 200
-    assert me.json()["username"] == "admin"
+        assert me.status_code == 200
+        assert me.json()["username"] == "admin"
 
 
 def test_login_rejects_wrong_password_and_role():
-    client = make_client()
+    with make_client() as client:
+        wrong_password = login(client, password="wrong")
+        wrong_role = login(client, username="admin", password="123456", role="doctor")
 
-    wrong_password = login(client, password="wrong")
-    wrong_role = login(client, username="admin", password="123456", role="doctor")
-
-    assert wrong_password.status_code == 401
-    assert wrong_role.status_code == 401
+        assert wrong_password.status_code == 401
+        assert wrong_role.status_code == 401
 
 
 def test_disabled_user_cannot_login_or_use_existing_token():
-    client = make_client()
-    token = login(client, username="doctor", role="doctor").json()["access_token"]
+    with make_client() as client:
+        token = login(client, username="doctor", role="doctor").json()["access_token"]
 
-    with connect_database(DATABASE_PATH) as connection:
-        UserRepository(connection).set_enabled("user-doctor", False)
+        with connect_database(DATABASE_PATH) as connection:
+            UserRepository(connection).set_enabled("user-doctor", False)
 
-    disabled_login = login(client, username="doctor", role="doctor")
-    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+        disabled_login = login(client, username="doctor", role="doctor")
+        me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
 
-    assert disabled_login.status_code == 403
-    assert me.status_code == 403
+        assert disabled_login.status_code == 403
+        assert me.status_code == 403
 
 
 def test_admin_dependency_rejects_doctor():
-    client = make_client()
-    token = login(client, username="doctor", role="doctor").json()["access_token"]
+    with make_client() as client:
+        with connect_database(DATABASE_PATH) as connection:
+            UserRepository(connection).set_enabled("user-doctor", True)
+        token = login(client, username="doctor", role="doctor").json()["access_token"]
 
-    response = client.get("/api/auth/admin-check", headers={"Authorization": f"Bearer {token}"})
+        response = client.get("/api/auth/admin-check", headers={"Authorization": f"Bearer {token}"})
 
-    assert response.status_code == 403
+        assert response.status_code == 403
+
+
+def test_factory_startup_initializes_its_database(tmp_path):
+    database_path = str(tmp_path / "factory-startup.db")
+
+    with TestClient(create_app(database_path=database_path, load_static=False)) as client:
+        response = login(client)
+
+    assert response.status_code == 200
+
+
+def test_me_rejects_missing_bearer_token(tmp_path):
+    database_path = str(tmp_path / "missing-token.db")
+
+    with TestClient(create_app(database_path=database_path, load_static=False)) as client:
+        response = client.get("/api/auth/me")
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Missing bearer token"
+
+
+def test_me_rejects_malformed_bearer_token(tmp_path):
+    database_path = str(tmp_path / "malformed-token.db")
+
+    with TestClient(create_app(database_path=database_path, load_static=False)) as client:
+        response = client.get("/api/auth/me", headers={"Authorization": "Bearer malformed-token"})
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid bearer token"
+
+
+def test_me_rejects_expired_bearer_token(tmp_path):
+    database_path = str(tmp_path / "expired-token.db")
+    expired_token = create_access_token(
+        {"id": "user-admin", "username": "admin", "role": "admin"},
+        settings=AppSettings(access_token_minutes=-1),
+    )
+
+    with TestClient(create_app(database_path=database_path, load_static=False)) as client:
+        response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {expired_token}"})
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid bearer token"

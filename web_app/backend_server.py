@@ -25,6 +25,7 @@ import re
 import glob as glob_mod
 from pathlib import Path
 from datetime import datetime
+from contextlib import asynccontextmanager
 
 # ---- 将父目录加入 sys.path，以便导入项目模块 ----
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -425,6 +426,12 @@ def register_inference_routes(app_instance: FastAPI) -> None:
 
 def create_app(database_path: str | None = None, load_static: bool = True) -> FastAPI:
     settings = get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI):
+        initialize_database(app_instance.state.database_path)
+        yield
+
     app_instance = FastAPI(
         title="宫颈癌阴道镜AI筛查推理服务",
         description="""
@@ -437,6 +444,7 @@ def create_app(database_path: str | None = None, load_static: bool = True) -> Fa
 - **输出**: 二分类标签 + 两类预测概率 + 推理耗时 + 注意力权重
         """,
         version="1.0.0",
+        lifespan=lifespan,
     )
     app_instance.state.database_path = database_path or settings.database_path
     app_instance.add_middleware(
@@ -456,11 +464,6 @@ def create_app(database_path: str | None = None, load_static: bool = True) -> Fa
 
 
 app = create_app()
-
-
-@app.on_event("startup")
-def startup_database() -> None:
-    initialize_database(app.state.database_path)
 
 
 # ============================================================================
